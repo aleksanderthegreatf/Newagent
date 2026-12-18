@@ -10,10 +10,11 @@ from .tokenizer import CharTokenizer
 
 def train(corpus_path, out_path, steps=2000, d_model=64, n_layers=2,
           n_heads=2, context=64, batch_size=32, lr=3e-3, seed=0,
-          log_every=100, init_from=None):
+          log_every=100, init_from=None, vocab_from=None):
     rng = np.random.default_rng(seed)
     text = Path(corpus_path).read_text(encoding="utf-8")
-    tokenizer = CharTokenizer.from_text(text)
+    vocab_text = Path(vocab_from).read_text(encoding="utf-8") if vocab_from else text
+    tokenizer = CharTokenizer.from_text(vocab_text)
     ids = np.array(tokenizer.encode(text), dtype=np.int64)
     config = Config(
         vocab_size=len(tokenizer), d_model=d_model, n_layers=n_layers,
@@ -51,11 +52,13 @@ def main():
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--log-every", type=int, default=100)
     parser.add_argument("--init-from", default=None)
+    parser.add_argument("--vocab-from", default=None)
     args = parser.parse_args()
     train(args.corpus, args.out, steps=args.steps, d_model=args.d_model,
           n_layers=args.layers, n_heads=args.heads, context=args.context,
           batch_size=args.batch_size, lr=args.lr, seed=args.seed,
-          log_every=args.log_every, init_from=args.init_from)
+          log_every=args.log_every, init_from=args.init_from,
+          vocab_from=args.vocab_from)
 
 
 if __name__ == "__main__":

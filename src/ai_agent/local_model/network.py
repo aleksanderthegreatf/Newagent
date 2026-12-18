@@ -231,7 +231,8 @@ class Transformer:
         buffer = io.BytesIO()
         meta = {"config": self.config.to_dict(),
                 "tokenizer": tokenizer.chars()}
-        np.savez(buffer, **self.params,
+        arrays = {k: v.astype(np.float32) for k, v in self.params.items()}
+        np.savez(buffer, **arrays,
                  meta_json=np.array(json.dumps(meta)))
         payload = buffer.getvalue()
         n_parts = max(1, math.ceil(len(payload) / max_part_bytes))
