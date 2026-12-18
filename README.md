@@ -80,30 +80,11 @@ the web and reads pages **through your machine's network connection**.## How it 
 - Python 3.10+
 - An OpenAI-compatible API endpoint and key (e.g. Mistral AI)
 
-## Add your API key
+## API key
 
-Put your key in the `.env` file — it is gitignored, so it stays on your
-machine and never enters the repository.
-
-1. Get a key: Groq → https://console.groq.com/keys
-2. Create your config and paste the key after `AGENT_API_KEY=`:
-
-```bash
-cp .env.example .env
-nano .env        # or any editor — set this line:
-#   AGENT_PROVIDER=groq
-#   AGENT_MODEL=openai/gpt-oss-20b
-#   AGENT_API_KEY=gsk_...your key here...
 ```
-
-Or as a one-liner (replaces `<PASTE_YOUR_KEY_HERE>` with your key):
-
-```bash
-cp .env.example .env
-sed -i 's/AGENT_API_KEY=.*/AGENT_API_KEY=<PASTE_YOUR_KEY_HERE>/' .env
+AGENT_API_KEY=
 ```
-
-Never commit `.env` or paste your key into chat, issues, or pull requests.
 
 ## Setup
 
