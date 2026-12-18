@@ -2,12 +2,12 @@
 
 A small AI agent built from scratch: a language model I trained myself in
 pure numpy (no ML libraries, no model APIs), wrapped in an agent that answers
-questions, does math, and searches the web when it needs to.
+questions, does the maths and does a web search when it needs to.
 
 The model is tiny (3.4 MB, 856K parameters, runs on 8 GB of RAM) and its own
 writing is still rough — so the agent leans on its toolbox: exact arithmetic,
-key-free web search, and lookups in its own training corpus. No API keys, no
-accounts, no configuration. Configured with a 512-token context window and a 64-token per-message output limit.
+key-free web search and lookups in its own training corpus. No API keys, no
+Accounts, no config. Configured with a 512 token context window and a 64 token per message output limit.
 
 ## Quick start
 
@@ -39,9 +39,9 @@ ai-api start    # API runs until Ctrl-C
 agent-ask "who wrote Hamlet?"   # send it one message
 ```
 
-Any AI with terminal access can query the model with `agent-ask "<question>"`.
+Any AI with terminal access can simply issue a command of the form `agent-ask "<question>"` to the model.
 The key lives in `.api_key` (git-ignored, owner-only permissions) — rotate
-anytime with `ai-api keygen`. The server is localhost-only.
+anytime with `ai-api keygen`. The server is localhost only.
 
 ## The model
 
