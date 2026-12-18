@@ -80,12 +80,6 @@ the web and reads pages **through your machine's network connection**.## How it 
 - Python 3.10+
 - An OpenAI-compatible API endpoint and key (e.g. Mistral AI)
 
-## API key
-
-```
-AGENT_API_KEY=
-```
-
 ## Setup
 
 1. Get an API key from your provider (e.g. [Mistral AI](https://console.mistral.ai/api-keys))
@@ -97,36 +91,32 @@ cp .env.example .env   # then paste your key into AGENT_API_KEY
 ```
 
 Configuration is read from a `.env` file in the project root (or the working
-directory), falling back to real environment variables. `.env` is gitignored
-and must never be committed:
+directory), falling back to real environment variables — used only by the
+optional hosted-API extras. `.env` is gitignored and must never be committed:
 
 | Variable             | Default                          | Purpose            |
 | -------------------- | -------------------------------- | ------------------ |
-| `AGENT_PROVIDER`     | `mistral` (`groq`, `openai`)     | Provider preset    |
-| `AGENT_BASE_URL`     | per provider                     | API base URL       |
-| `AGENT_API_KEY`      | (required)                       | API key            |
+| `AGENT_BASE_URL`     | `https://api.mistral.ai/v1`      | API base URL       |
+| `AGENT_API_KEY`      | (empty)                          | API key            |
 | `AGENT_MODEL`        | `mistral-large-latest`           | Chat model         |
 | `AGENT_IMAGE_MODEL`  | `mistral-image-latest`           | Image model        |
-| `AGENT_VIDEO_MODEL`  | `mistral-video-latest`           | Video model        |
-
-Groq example (`openai/gpt-oss-20b`): set `AGENT_PROVIDER=groq`,
-`AGENT_MODEL=openai/gpt-oss-20b` — the tool-calling agent loop and web search
-work out of the box with any OpenAI-compatible provider.
+| `AGENT_VIDEO_MODEL`  | `mistral-video-latest`           | Video model |
 
 ## Usage
+
+No API key, no accounts, no configuration:
 
 ```bash
 ai-agent
 ```
 
-Or from Python:
+The agent answers from its own trained knowledge and searches the web by
+itself when it needs current facts (via the `[SEARCH:]` mechanism, running
+through your machine's network).
 
-```python
-from ai_agent import build_agent_from_env
-
-agent = build_agent_from_env()
-print(agent.run("Write a haiku about the sea, then make an image of it"))
-```
+The hosted-API agent (`build_agent_from_env()`) and the image/video tools
+remain available as optional extras — see `.env.example` if you want them;
+they are not needed for the CLI.
 
 ## Tests
 
