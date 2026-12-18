@@ -40,6 +40,35 @@ FILLER_PHRASES = re.compile(
 NO_RESULTS = ("search failed", "no results found")
 
 
+SUBSENTENCE_RE = re.compile(
+    r"([A-Z][A-Za-z'’\-, ]{5,80}?\b(?:is|was|are|were|has|have)\b"
+    r"[^.!?]{20,600}?[.!?])")
+PRONOUN_START_RE = re.compile(
+    r"\b(The|A|An|It|They|This|These|Those|He|She|There)\s+")
+
+
+def _digit_ratio(fragment):
+    tokens = fragment.split()
+    if not tokens:
+        return 1.0
+    numeric = sum(1 for t in tokens if any(c.isdigit() for c in t))
+    return numeric / len(tokens)
+
+
+def _refine(fragment):
+    """Pull the clean sentence out of a fragment polluted by infobox text."""
+    match = SUBSENTENCE_RE.search(fragment)
+    if not match:
+        return fragment
+    candidate = match.group(1).strip()
+    verb = re.search(r"\b(?:is|was|are|were|has|have)\b", candidate)
+    starts = [m for m in PRONOUN_START_RE.finditer(candidate)
+              if verb and m.start() < verb.start()]
+    if starts:
+        candidate = candidate[starts[-1].start():]
+    return candidate
+
+
 class LocalSearchAgent:
     def __init__(self, model, tokenizer, max_rounds=2, max_chars=64):
         self.model = model
@@ -96,15 +125,16 @@ class LocalSearchAgent:
 
     def _compose(self, facts, arithmetic, query=""):
         facts = " ".join(facts.split())
-        fragments = re.split(r"(?<=[.!?])\s+", facts)
+        fragments = [_refine(f) for f in re.split(r"(?<=[.!?])\s+", facts)]
         wanted = keywords(query) if query else set()
         explanatory = [f for f in fragments
                        if len(f.split()) >= 6
                        and re.search(r"\b(is|was|are|were|has|have)\b", f)
                        and ":" not in f]
         if wanted:
-            explanatory.sort(key=lambda f: -sum(1 for w in wanted
-                                                if w in f.lower()))
+            explanatory.sort(key=lambda f: (
+                -sum(1 for w in wanted if w in f.lower()),
+                _digit_ratio(f)))
         chosen = explanatory[:2] if explanatory else fragments[:2]
         trimmed = " ".join(chosen)[:420].strip()
         if arithmetic:
@@ -153,9 +183,9 @@ class LocalSearchAgent:
                 preferred = [it for it in items
                              if "wikipedia.org" in it.get("url", "")]
                 first = preferred[0] if preferred else items[0]
-                page = json.loads(fetch_url(first["url"], 2000))
+                page = json.loads(fetch_url(first["url"], 4000))
                 title = first["title"]
-                result = f"{title}: {page.get('text', '')[:800]}"
+                result = f"{title}: {page.get('text', '')}"
         except Exception as exc:
             result = f"search failed: {exc}"
         self._search_cache[query] = result
