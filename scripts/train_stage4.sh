@@ -2,7 +2,7 @@
 set -e
 cd "$(dirname "$0")/.."
 
-STEPS_PER_CHUNK="${1:-300}"
+STEPS_PER_CHUNK="${1:-1000}"
 TOTAL_STEPS="${2:-25000}"
 DONE=0
 
