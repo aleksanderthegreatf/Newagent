@@ -7,7 +7,7 @@ questions, does math, and searches the web when it needs to.
 The model is tiny (3.4 MB, 856K parameters, runs on 8 GB of RAM) and its own
 writing is still rough — so the agent leans on its toolbox: exact arithmetic,
 key-free web search, and lookups in its own training corpus. No API keys, no
-accounts, no configuration.
+accounts, no configuration. Configured with a 512-token context window and a 64-token per-message output limit.
 
 ## Quick start
 
