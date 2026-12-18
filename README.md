@@ -7,7 +7,8 @@ questions, does the maths and does a web search when it needs to.
 The model is tiny (3.4 MB, 856K parameters, runs on 8 GB of RAM) and its own
 writing is still rough — so the agent leans on its toolbox: exact arithmetic,
 key-free web search and lookups in its own training corpus. No API keys, no
-Accounts, no config. Configured with a 512 token context window and a 64 token per message output limit.
+accounts, no config. It runs with a 512-token context window and replies are
+capped at 64 tokens per message.
 
 ## Quick start
 
@@ -41,13 +42,13 @@ agent-ask "who wrote Hamlet?"   # send it one message
 
 Any AI with terminal access can simply issue a command of the form `agent-ask "<question>"` to the model.
 The key lives in `.api_key` (git-ignored, owner-only permissions) — rotate
-anytime with `ai-api keygen`. The server is localhost only.
+at any time with `ai-api keygen`. The server is localhost only.
 
 ## The model
 
 `src/ai_agent/local_model/` is a character-level transformer written from raw
-math: own tokenizer, attention, LayerNorm, GELU, backward passes
-(gradient-checked), Adam optimizer, training loop. Trained in four stages on
+maths: own tokeniser, attention, LayerNorm, GELU, backward passes
+(gradient-checked), Adam optimiser, training loop. Trained in four stages on
 a 25 MB corpus (dictionary, Wikipedia, Simple Wikipedia, web text), ~5,000
 steps so far. Still learning — to continue on your machine:
 
@@ -75,5 +76,5 @@ src/ai_agent/
   web.py          key-free DuckDuckGo search
   api.py          authenticated API server
   client.py       one-shot API client
-  local_model/    the from-scratch transformer, tokenizer, trainer
+  local_model/    the from-scratch transformer, tokeniser, trainer
 ```
