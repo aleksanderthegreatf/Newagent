@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 from .core import Agent
 from .llm import LLMClient
@@ -6,7 +7,25 @@ from .media import ImageClient, VideoClient
 from .tools import build_default_tools
 
 
+def _load_env_file():
+    candidates = [Path.cwd() / ".env", Path(__file__).resolve().parents[2] / ".env"]
+    for path in candidates:
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key = key.strip()
+            value = value.strip().strip("'\"")
+            if key and key not in os.environ:
+                os.environ[key] = value
+        break
+
+
 def build_agent_from_env():
+    _load_env_file()
     base_url = os.environ.get("AGENT_BASE_URL", "https://api.mistral.ai/v1")
     api_key = os.environ.get("AGENT_API_KEY", "")
     model = os.environ.get("AGENT_MODEL", "mistral-large-latest")

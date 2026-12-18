@@ -28,12 +28,17 @@ It runs a tool-calling agent loop and ships with tools for generating **text**,
 
 ## Setup
 
+1. Get an API key from your provider (e.g. [Mistral AI](https://console.mistral.ai/api-keys))
+2. Create your config file — it is loaded automatically, no exports needed:
+
 ```bash
 pip install -e .
-cp .env.example .env   # then fill in your values and export them
+cp .env.example .env   # then paste your key into AGENT_API_KEY
 ```
 
-Configuration is read from environment variables:
+Configuration is read from a `.env` file in the project root (or the working
+directory), falling back to real environment variables. `.env` is gitignored
+and must never be committed:
 
 | Variable             | Default                          | Purpose            |
 | -------------------- | -------------------------------- | ------------------ |
