@@ -1,3 +1,4 @@
+import html
 import json
 import re
 import urllib.parse
@@ -80,5 +81,6 @@ def fetch_url(url, max_chars=4000):
         extractor.feed(page)
     except Exception:
         pass
-    text = re.sub(r"\s+", " ", " ".join(extractor.chunks)).strip()
+    text = html.unescape(" ".join(extractor.chunks))
+    text = re.sub(r"\s+", " ", text).strip()
     return json.dumps({"url": url, "text": text[:max_chars]})

@@ -24,14 +24,14 @@ def generate(model, tokenizer, prompt, n_chars=200, temperature=0.8,
         probs /= probs.sum()
         next_id = int(rng.choice(len(probs), p=probs))
         out.append(next_id)
-    return tokenizer.decode(out[len(ids) - len(tokenizer.encode(prompt)):]) \
-        if prompt else tokenizer.decode(out)
+    start = len(ids) if prompt else 1
+    return tokenizer.decode(out[start:])
 
 
 def main():
     parser = argparse.ArgumentParser(
         description="Generate text with the from-scratch model")
-    parser.add_argument("--checkpoint", default="checkpoints/model")
+    parser.add_argument("--checkpoint", default="checkpoints/model_v2")
     parser.add_argument("--prompt", default="")
     parser.add_argument("--chars", type=int, default=200)
     parser.add_argument("--temperature", type=float, default=0.8)
