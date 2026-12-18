@@ -78,3 +78,26 @@ class ApiTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeyFilePermissionTest(unittest.TestCase):
+    def test_generated_key_is_owner_only(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        import ai_agent.api as api
+
+        with tempfile.TemporaryDirectory() as tmp:
+            original = api.KEY_FILE
+            api.KEY_FILE = Path(tmp) / ".api_key"
+            try:
+                key = api.generate_key()
+                mode = api.KEY_FILE.stat().st_mode & 0o777
+                self.assertEqual(mode, 0o600)
+                self.assertTrue(key.startswith("ak_"))
+                os.chmod(api.KEY_FILE, 0o644)
+                self.assertEqual(api.load_key(), key)
+                mode = api.KEY_FILE.stat().st_mode & 0o777
+                self.assertEqual(mode, 0o600)
+            finally:
+                api.KEY_FILE = original

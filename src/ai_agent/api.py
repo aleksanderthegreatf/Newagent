@@ -18,6 +18,8 @@ def load_key():
     if key:
         return key.strip()
     if KEY_FILE.is_file():
+        if KEY_FILE.stat().st_mode & 0o077:
+            KEY_FILE.chmod(0o600)
         return KEY_FILE.read_text(encoding="utf-8").strip()
     return None
 
@@ -25,6 +27,7 @@ def load_key():
 def generate_key():
     key = "ak_" + secrets.token_hex(24)
     KEY_FILE.write_text(key + "\n", encoding="utf-8")
+    KEY_FILE.chmod(0o600)
     return key
 
 
