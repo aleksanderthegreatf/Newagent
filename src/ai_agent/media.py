@@ -33,6 +33,7 @@ class ImageClient:
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
+                "User-Agent": "ai-agent/0.1",
             },
             method="POST",
         )
@@ -83,6 +84,7 @@ class VideoClient:
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
+                "User-Agent": "ai-agent/0.1",
             },
             method=method,
         )

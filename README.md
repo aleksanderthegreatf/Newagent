@@ -96,11 +96,16 @@ and must never be committed:
 
 | Variable             | Default                          | Purpose            |
 | -------------------- | -------------------------------- | ------------------ |
-| `AGENT_BASE_URL`     | `https://api.mistral.ai/v1`      | API base URL       |
+| `AGENT_PROVIDER`     | `mistral` (`groq`, `openai`)     | Provider preset    |
+| `AGENT_BASE_URL`     | per provider                     | API base URL       |
 | `AGENT_API_KEY`      | (required)                       | API key            |
 | `AGENT_MODEL`        | `mistral-large-latest`           | Chat model         |
 | `AGENT_IMAGE_MODEL`  | `mistral-image-latest`           | Image model        |
 | `AGENT_VIDEO_MODEL`  | `mistral-video-latest`           | Video model        |
+
+Groq example (`openai/gpt-oss-20b`): set `AGENT_PROVIDER=groq`,
+`AGENT_MODEL=openai/gpt-oss-20b` — the tool-calling agent loop and web search
+work out of the box with any OpenAI-compatible provider.
 
 ## Usage
 

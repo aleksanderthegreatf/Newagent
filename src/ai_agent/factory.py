@@ -24,9 +24,18 @@ def _load_env_file():
         break
 
 
+PROVIDERS = {
+    "mistral": "https://api.mistral.ai/v1",
+    "groq": "https://api.groq.com/openai/v1",
+    "openai": "https://api.openai.com/v1",
+}
+
+
 def build_agent_from_env():
     _load_env_file()
-    base_url = os.environ.get("AGENT_BASE_URL", "https://api.mistral.ai/v1")
+    provider = os.environ.get("AGENT_PROVIDER", "").lower()
+    base_url = os.environ.get(
+        "AGENT_BASE_URL", PROVIDERS.get(provider, "https://api.mistral.ai/v1"))
     api_key = os.environ.get("AGENT_API_KEY", "")
     model = os.environ.get("AGENT_MODEL", "mistral-large-latest")
     image_model = os.environ.get("AGENT_IMAGE_MODEL", "mistral-image-latest")
