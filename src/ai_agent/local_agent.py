@@ -31,6 +31,9 @@ class LocalSearchAgent:
                 return draft.strip()
             query = match.group(1).strip()
             results = self._search(query)
+            if results.startswith("search failed"):
+                partial = SEARCH_RE.sub("", draft).strip()
+                return f"{partial} (web search unavailable: {results})".strip()
             context = (context + f" {draft[:match.start()]}"
                        f" [SEARCH: {query}] [RESULTS: {results}] Assistant:")
         return SEARCH_RE.sub("", self._generate(context)).strip()
