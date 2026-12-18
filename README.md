@@ -19,6 +19,15 @@ stages, exactly as configured in the repo:
    Wikipedia during training)
 3. **Stage 3 — both combined** (`corpus/combined_corpus.txt`), lower
    learning rate
+4. **Stage 4 — the big mix** (`corpus/stage4_corpus.txt`, ~25 MB: an English
+   dictionary word list, a bulk Wikipedia pull across 20 topic areas, the
+   Simple Wikipedia dump, and the normal training corpus). Resumable with
+   one command — 25k steps at 1 KB of text per step ≈ one pass over the
+   corpus:
+
+```bash
+./scripts/train_stage4.sh 300 25000
+```
 
 Each stage resumed the previous stage's weights. Checkpoints are saved as
 split files (`model_v2.part000` + `model_v2.json`), each far below GitHub's

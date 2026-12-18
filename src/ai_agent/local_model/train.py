@@ -13,17 +13,22 @@ def train(corpus_path, out_path, steps=2000, d_model=64, n_layers=2,
           log_every=100, init_from=None, vocab_from=None):
     rng = np.random.default_rng(seed)
     text = Path(corpus_path).read_text(encoding="utf-8")
-    vocab_text = Path(vocab_from).read_text(encoding="utf-8") if vocab_from else text
-    tokenizer = CharTokenizer.from_text(vocab_text)
-    ids = np.array(tokenizer.encode(text), dtype=np.int64)
-    config = Config(
-        vocab_size=len(tokenizer), d_model=d_model, n_layers=n_layers,
-        n_heads=n_heads, context=context,
-    )
-    model = Transformer(config, rng=rng)
+    tokenizer = None
+    model = None
+    config = None
     if init_from:
-        model.load_params(init_from)
-        print(f"resumed weights from {init_from}")
+        model, tokenizer = Transformer.load(init_from)
+        config = model.config
+        print(f"resumed weights and tokenizer from {init_from}")
+    else:
+        vocab_text = Path(vocab_from).read_text(encoding="utf-8") if vocab_from else text
+        tokenizer = CharTokenizer.from_text(vocab_text)
+        config = Config(
+            vocab_size=len(tokenizer), d_model=d_model, n_layers=n_layers,
+            n_heads=n_heads, context=context,
+        )
+        model = Transformer(config, rng=rng)
+    ids = np.array(tokenizer.encode(text), dtype=np.int64)
     optimizer = Adam(model.params, lr=lr)
     for step in range(1, steps + 1):
         x, y = sample_batch(ids, context, batch_size, rng)
