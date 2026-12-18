@@ -47,7 +47,7 @@ steps — the shipped model has ~2,700 steps and is still learning):
 ```bash
 PYTHONPATH=src python -m ai_agent.local_model.train \
     --corpus corpus/combined_corpus.txt --out checkpoints/model_v2 \
-    --steps 1000 --d-model 128 --layers 4 --heads 4 --context 64 \
+    --steps 1000 --d-model 128 --layers 4 --heads 4 --context 512 \
     --batch-size 16 --lr 4e-4 --init-from checkpoints/model_v2
 ```
 

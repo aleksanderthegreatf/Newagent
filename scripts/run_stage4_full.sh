@@ -8,7 +8,7 @@ echo "=== stage 4 full run started $(date) ===" >> "$LOG"
 while [ "$DONE" -lt "$TOTAL" ]; do
   PYTHONPATH=src python3 -u -m ai_agent.local_model.train \
     --steps 1000 --log-every 250 \
-    --d-model 128 --layers 4 --heads 4 --context 64 --batch-size 16 \
+    --d-model 128 --layers 4 --heads 4 --context 512 --batch-size 16 \
     --lr 3e-4 \
     --init-from checkpoints/model_v2 \
     --corpus corpus/stage4_corpus.txt \

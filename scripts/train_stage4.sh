@@ -13,7 +13,7 @@ while [ "$DONE" -lt "$TOTAL_STEPS" ]; do
     --corpus corpus/stage4_corpus.txt \
     --out checkpoints/model_v2 \
     --steps "$STEPS_PER_CHUNK" \
-    --d-model 128 --layers 4 --heads 4 --context 64 --batch-size 16 \
+    --d-model 128 --layers 4 --heads 4 --context 512 --batch-size 16 \
     --lr 3e-4 \
     --init-from checkpoints/model_v2 \
     --log-every 100

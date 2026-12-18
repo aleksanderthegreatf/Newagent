@@ -6,9 +6,13 @@ import numpy as np
 from .network import Transformer
 
 
-def generate(model, tokenizer, prompt, n_chars=200, temperature=0.8,
+MAX_NEW_TOKENS = 64
+
+
+def generate(model, tokenizer, prompt, n_chars=MAX_NEW_TOKENS, temperature=0.8,
              top_k=20, rng=None):
     rng = rng if rng is not None else np.random.default_rng(0)
+    n_chars = min(n_chars, MAX_NEW_TOKENS)
     context = model.config.context
     ids = tokenizer.encode(prompt) or tokenizer.encode("\n")
     ids = ids[-context:]
@@ -33,7 +37,7 @@ def main():
         description="Generate text with the from-scratch model")
     parser.add_argument("--checkpoint", default="checkpoints/model_v2")
     parser.add_argument("--prompt", default="")
-    parser.add_argument("--chars", type=int, default=200)
+    parser.add_argument("--chars", type=int, default=MAX_NEW_TOKENS)
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--top-k", type=int, default=20)
     parser.add_argument("--seed", type=int, default=0)

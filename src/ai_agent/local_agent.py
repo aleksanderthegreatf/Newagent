@@ -23,7 +23,7 @@ QUESTION_RE = re.compile(
 
 
 class LocalSearchAgent:
-    def __init__(self, model, tokenizer, max_rounds=3, max_chars=300):
+    def __init__(self, model, tokenizer, max_rounds=3, max_chars=64):
         self.model = model
         self.tokenizer = tokenizer
         self.max_rounds = max_rounds

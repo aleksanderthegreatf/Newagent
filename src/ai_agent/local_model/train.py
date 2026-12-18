@@ -9,8 +9,9 @@ from .tokenizer import CharTokenizer
 
 
 def train(corpus_path, out_path, steps=2000, d_model=64, n_layers=2,
-          n_heads=2, context=64, batch_size=32, lr=3e-3, seed=0,
+          n_heads=2, context=None, batch_size=32, lr=3e-3, seed=0,
           log_every=100, init_from=None, vocab_from=None):
+    default_context = 512
     rng = np.random.default_rng(seed)
     text = Path(corpus_path).read_text(encoding="utf-8")
     tokenizer = None
@@ -19,8 +20,11 @@ def train(corpus_path, out_path, steps=2000, d_model=64, n_layers=2,
     if init_from:
         model, tokenizer = Transformer.load(init_from)
         config = model.config
+        if context:
+            config.context = context
         print(f"resumed weights and tokenizer from {init_from}")
     else:
+        context = context or default_context
         vocab_text = Path(vocab_from).read_text(encoding="utf-8") if vocab_from else text
         tokenizer = CharTokenizer.from_text(vocab_text)
         config = Config(
@@ -52,7 +56,7 @@ def main():
     parser.add_argument("--d-model", type=int, default=64)
     parser.add_argument("--layers", type=int, default=2)
     parser.add_argument("--heads", type=int, default=2)
-    parser.add_argument("--context", type=int, default=64)
+    parser.add_argument("--context", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--lr", type=float, default=3e-3)
     parser.add_argument("--seed", type=int, default=0)
