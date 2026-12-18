@@ -1,8 +1,39 @@
 # AI Agent
 
-A from-scratch LLM agent in pure Python (standard library only, zero dependencies).
-It runs a tool-calling agent loop and ships with tools for generating **text**,
-**images**, and **videos**.
+A from-scratch AI project in Python: a **local language model trained from
+scratch** (numpy only — no ML frameworks, no external model APIs) plus an
+agent layer with text, image, and video generation tools.
+
+## The from-scratch model
+
+`src/ai_agent/local_model/` is a character-level transformer written from raw
+math: own tokenizer, own attention/LayerNorm/GELU forward and backward passes
+(numerically gradient-checked), own Adam optimizer and training loop. It was
+trained in this repository on `corpus/corpus.txt` (~2100 steps, final loss
+~0.55); the trained weights live in `checkpoints/` as split files
+(`model.part000` + `model.json`, well under GitHub's 100 MB file limit) and
+run comfortably in 8 GB of RAM (actual use: a few hundred MB).
+
+Generate text with the trained model:
+
+```bash
+PYTHONPATH=src python -m ai_agent.local_model.generate \
+    --prompt "The morning" --chars 300 --temperature 0.7
+```
+
+Retrain it yourself (resumable):
+
+```bash
+PYTHONPATH=src python -m ai_agent.local_model.train \
+    --corpus corpus/corpus.txt --out checkpoints/model --steps 900
+# continue training with --init-from checkpoints/model
+```
+
+Scale up with `--d-model`, `--layers`, `--heads`, `--context` — the same code
+trains bigger models on your own machine. It is a toy-scale model: it
+produces English-like text, not GPT-class output.
+
+## The agent layer
 
 ## How it works
 
