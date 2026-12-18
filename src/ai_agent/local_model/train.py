@@ -29,6 +29,7 @@ def train(corpus_path, out_path, steps=2000, d_model=64, n_layers=2,
         )
         model = Transformer(config, rng=rng)
     ids = np.array(tokenizer.encode(text), dtype=np.int64)
+    context = config.context
     optimizer = Adam(model.params, lr=lr)
     for step in range(1, steps + 1):
         x, y = sample_batch(ids, context, batch_size, rng)
@@ -46,7 +47,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Train the from-scratch character model")
     parser.add_argument("--corpus", default="corpus/corpus.txt")
-    parser.add_argument("--out", default="checkpoints/model")
+    parser.add_argument("--out", default="checkpoints/model_v2")
     parser.add_argument("--steps", type=int, default=2000)
     parser.add_argument("--d-model", type=int, default=64)
     parser.add_argument("--layers", type=int, default=2)
