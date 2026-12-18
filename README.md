@@ -8,34 +8,48 @@ agent layer with text, image, and video generation tools.
 
 `src/ai_agent/local_model/` is a character-level transformer written from raw
 math: own tokenizer, own attention/LayerNorm/GELU forward and backward passes
-(numerically gradient-checked), own Adam optimizer and training loop. It was
-trained in this repository on `corpus/corpus.txt` (~2100 steps, final loss
-~0.55); the trained weights live in `checkpoints/` as split files
-(`model.part000` + `model.json`, well under GitHub's 100 MB file limit) and
-run comfortably in 8 GB of RAM (actual use: a few hundred MB).
+(numerically gradient-checked), own Adam optimizer and training loop.
+
+**The shipped model** (`checkpoints/model_v2.*`, 3.4 MB, 856K parameters,
+float32, runs in well under 8 GB of RAM) was trained from scratch in three
+stages, exactly as configured in the repo:
+
+1. **Stage 1 — self corpus** (`corpus/corpus.txt`, original prose)
+2. **Stage 2 — web corpus** (`corpus/web_corpus.txt`, ~840 KB fetched from
+   Wikipedia during training)
+3. **Stage 3 — both combined** (`corpus/combined_corpus.txt`), lower
+   learning rate
+
+Each stage resumed the previous stage's weights. Checkpoints are saved as
+split files (`model_v2.part000` + `model_v2.json`), each far below GitHub's
+100 MB file limit.
 
 Generate text with the trained model:
 
 ```bash
 PYTHONPATH=src python -m ai_agent.local_model.generate \
-    --prompt "The morning" --chars 300 --temperature 0.7
+    --checkpoint checkpoints/model_v2 --prompt "The Solar System" \
+    --chars 300 --temperature 0.65
 ```
 
-Retrain it yourself (resumable):
+Continue training it on your own machine (it keeps improving with more
+steps — the shipped model has ~2,700 steps and is still learning):
 
 ```bash
 PYTHONPATH=src python -m ai_agent.local_model.train \
-    --corpus corpus/corpus.txt --out checkpoints/model --steps 900
-# continue training with --init-from checkpoints/model
+    --corpus corpus/combined_corpus.txt --out checkpoints/model_v2 \
+    --steps 1000 --d-model 128 --layers 4 --heads 4 --context 64 \
+    --batch-size 16 --lr 4e-4 --init-from checkpoints/model_v2
 ```
 
-Scale up with `--d-model`, `--layers`, `--heads`, `--context` — the same code
-trains bigger models on your own machine. It is a toy-scale model: it
-produces English-like text, not GPT-class output.
+It is a small model: it produces English-like text with the flavor of its
+corpora — it does not reason or answer factual questions reliably.
 
 ## The agent layer
 
-## How it works
+The agent (see below) has `web_search` and `fetch_url` tools built on
+key-free DuckDuckGo: when you run the agent on your computer, it searches
+the web and reads pages **through your machine's network connection**.## How it works
 
 1. The agent sends the conversation (plus a list of tool schemas) to an
    OpenAI-compatible `/chat/completions` endpoint.

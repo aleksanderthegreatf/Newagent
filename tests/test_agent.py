@@ -137,14 +137,68 @@ class AgentTest(unittest.TestCase):
         llm = FakeLLM([])
         registry = build_default_tools(llm)
         names = {schema["function"]["name"] for schema in registry.schemas()}
-        self.assertEqual(names, {"generate_text"})
+        self.assertEqual(names, {"generate_text", "web_search", "fetch_url"})
 
     def test_media_tools_registered_when_clients_given(self):
         llm = FakeLLM([])
         registry = build_default_tools(llm, ImageClient("http://x", "k", "m"),
                                        VideoClient("http://x", "k", "m"))
         names = {schema["function"]["name"] for schema in registry.schemas()}
-        self.assertEqual(names, {"generate_text", "generate_image", "generate_video"})
+        self.assertEqual(names, {"generate_text", "generate_image",
+                                 "generate_video", "web_search", "fetch_url"})
+
+
+class WebToolsTest(unittest.TestCase):
+    def _fake_urlopen(self, body):
+        import contextlib
+
+        @contextlib.contextmanager
+        def fake(request, timeout=None):
+            yield _FakeResponse(body)
+
+        return fake
+
+    def test_web_search_parses_results(self):
+        from ai_agent.web import web_search
+        page = ('<a class="result-link" href="//duckduckgo.com/l/?uddg='
+                'https%3A%2F%2Fexample.com%2Fa&amp;rut=xyz">Result One</a>'
+                '<a class="result-link" href="https://example.com/b">Two</a>')
+        with patch("ai_agent.web.urllib.request.urlopen",
+                   self._fake_urlopen(page)):
+            out = json.loads(web_search("test"))
+        self.assertEqual(len(out["results"]), 2)
+        self.assertEqual(out["results"][0]["url"], "https://example.com/a")
+        self.assertEqual(out["results"][0]["title"], "Result One")
+
+    def test_web_search_rejects_empty_query(self):
+        from ai_agent.web import web_search
+        self.assertIn("error", json.loads(web_search("  ")))
+
+    def test_fetch_url_extracts_text(self):
+        from ai_agent.web import fetch_url
+        page = "<html><body><h1>Hi</h1><script>bad()</script><p>Hello world</p></body></html>"
+        with patch("ai_agent.web.urllib.request.urlopen",
+                   self._fake_urlopen(page)):
+            out = json.loads(fetch_url("https://example.com"))
+        self.assertEqual(out["text"], "Hi Hello world")
+
+    def test_fetch_url_rejects_bad_scheme(self):
+        from ai_agent.web import fetch_url
+        self.assertIn("error", json.loads(fetch_url("ftp://example.com")))
+
+
+class _FakeResponse:
+    def __init__(self, body):
+        self._body = body.encode()
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
 
 
 class LLMClientTest(unittest.TestCase):

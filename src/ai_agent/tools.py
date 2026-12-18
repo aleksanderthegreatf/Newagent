@@ -1,5 +1,7 @@
 import json
 
+from .web import fetch_url, web_search
+
 
 class Tool:
     def __init__(self, name, description, parameters, fn):
@@ -70,6 +72,46 @@ def build_default_tools(llm, image_client=None, video_client=None):
             "required": ["prompt"],
         },
         fn=_make_generate_text(llm),
+    ))
+
+    registry.register(Tool(
+        name="web_search",
+        description=(
+            "Search the web for current information. Returns a list of "
+            "result titles and URLs. Follow up with fetch_url to read a page."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Search query."},
+                "max_results": {
+                    "type": "integer",
+                    "description": "Number of results to return (max 10).",
+                },
+            },
+            "required": ["query"],
+        },
+        fn=lambda query, max_results=5: web_search(query, min(max_results, 10)),
+    ))
+
+    registry.register(Tool(
+        name="fetch_url",
+        description=(
+            "Download a web page and return its readable text, so you can "
+            "read the content of a web_search result."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "The page URL."},
+                "max_chars": {
+                    "type": "integer",
+                    "description": "Maximum characters of text to return.",
+                },
+            },
+            "required": ["url"],
+        },
+        fn=lambda url, max_chars=4000: fetch_url(url, max_chars),
     ))
 
     if image_client is not None:
