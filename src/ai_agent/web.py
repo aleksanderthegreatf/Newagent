@@ -72,6 +72,45 @@ def web_search(query, max_results=5):
     return json.dumps({"results": results})
 
 
+BOILERPLATE_RE = re.compile(
+    r"jump to content|main menu|move to sidebar|hide navigation|navigation "
+    r"menu|contents? \(top\)|random article|recent changes|upload file|"
+    r"create account|log in|donate|search appearance|search search|"
+    r"edit links|featured content|current events|about wikipedia|"
+    r"privacy policy|terms of use|cookie statement|advertisement|"
+    r"affiliate|commission|disclosure|all rights reserved|subscribe|"
+    r"sign up|sports betting|fitness testing|fitness resources|"
+    r"for other uses|disambiguation|redirect here|this article is about|"
+    r"from wikipedia|the free encyclopedia|see also|references|"
+    r"external links|further information|for other|archived from the "
+    r"original|retrieved", re.IGNORECASE)
+SEE_ALSO_RE = re.compile(r"\bsee\b [A-Z][\w ]+\.\s*$")
+
+
+def _too_numeric(fragment):
+    tokens = fragment.split()
+    if not tokens:
+        return True
+    numeric = sum(1 for t in tokens if any(c.isdigit() for c in t))
+    return numeric / len(tokens) > 0.15
+
+
+def _clean_page_text(chunks):
+    text = html.unescape(" ".join(chunks))
+    text = re.sub(r"\[[^\]]*\]", " ", text)
+    text = re.sub(r"\([^()]*[/ˈⓘ][^()]*\)", " ", text)
+    text = text.replace("ⓘ", " ")
+    text = re.sub(r"\s+", " ", text).strip()
+    kept = []
+    for fragment in re.split(r"(?<=[.!?])\s+", text):
+        fragment = fragment.strip()
+        if (len(fragment) < 25 or BOILERPLATE_RE.search(fragment)
+                or SEE_ALSO_RE.search(fragment) or _too_numeric(fragment)):
+            continue
+        kept.append(fragment)
+    return " ".join(kept) if kept else text
+
+
 def fetch_url(url, max_chars=4000):
     if not url or not url.startswith(("http://", "https://")):
         return json.dumps({"error": "url must start with http:// or https://"})
@@ -81,6 +120,5 @@ def fetch_url(url, max_chars=4000):
         extractor.feed(page)
     except Exception:
         pass
-    text = html.unescape(" ".join(extractor.chunks))
-    text = re.sub(r"\s+", " ", text).strip()
-    return json.dumps({"url": url, "text": text[:max_chars]})
+    return json.dumps({"url": url,
+                       "text": _clean_page_text(extractor.chunks)[:max_chars]})

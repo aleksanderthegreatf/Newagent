@@ -3,6 +3,8 @@ import re
 
 import numpy as np
 
+from .calculator import evaluate, normalize
+from .knowledge import coherent, keywords, lookup
 from .web import fetch_url, web_search
 
 INSTRUCTION = (
@@ -16,14 +18,30 @@ INSTRUCTION = (
 )
 
 SEARCH_RE = re.compile(r"\[SEARCH:\s*([^\]]+)\]")
-ARITH_RE = re.compile(r"\d\s*[x×*+\-/]\s*\d", re.IGNORECASE)
 QUESTION_RE = re.compile(
     r"^(what|who|when|where|why|how|is|are|was|does|do|did|can|could|"
     r"tell me about|explain)\b", re.IGNORECASE)
+ARITH_FILLER = frozenset(
+    "what is are calculate compute how much equals equal please the of a an "
+    "does do answer solve result".split())
+GREETING_RE = re.compile(
+    r"^(hi|hello|hey|yo|good (morning|afternoon|evening))[\s!,.?]*$",
+    re.IGNORECASE)
+GREETING = ("Hi! I'm a small local AI. Ask me a question and I will answer "
+            "from what I know or search the web.")
+FALLBACK = ("I don't have a reliable answer for that yet. Rephrase it as a "
+            "question (for example: 'what is ...') and I will look it up.")
+
+
+FILLER_PHRASES = re.compile(
+    r"\b(tell me about|tell me|what is|what are|who is|who was|where is|"
+    r"when did|when was|why is|why are|how does|how do|explain|please|and)\b",
+    re.IGNORECASE)
+NO_RESULTS = ("search failed", "no results found")
 
 
 class LocalSearchAgent:
-    def __init__(self, model, tokenizer, max_rounds=3, max_chars=64):
+    def __init__(self, model, tokenizer, max_rounds=2, max_chars=64):
         self.model = model
         self.tokenizer = tokenizer
         self.max_rounds = max_rounds
@@ -31,27 +49,79 @@ class LocalSearchAgent:
         self._search_cache = {}
 
     def run(self, user_input):
-        context = INSTRUCTION + f"User: {user_input}\nAssistant:"
-        for _ in range(self.max_rounds):
-            draft = self._generate(context)
-            match = SEARCH_RE.search(draft)
-            if not match:
-                text = self._clean(draft).strip()
-                if (self._looks_like_question(user_input)
-                        and not ARITH_RE.search(user_input)):
-                    results = self._search(user_input.strip())
-                    if not results.startswith("search failed"):
-                        context = (context + f" {text} [RESULTS: {results}] Assistant:")
-                        continue
-                return text
-            query = match.group(1).strip()
-            results = self._search(query)
-            if results.startswith("search failed"):
-                partial = SEARCH_RE.sub("", self._clean(draft)).strip()
-                return f"{partial} (web search unavailable: {results})".strip()
-            context = (context + f" {draft[:match.start()]}"
-                       f" [SEARCH: {query}] [RESULTS: {results}] Assistant:")
-        return SEARCH_RE.sub("", self._clean(self._generate(context))).strip()
+        text = user_input.strip()
+        if GREETING_RE.match(text):
+            return GREETING
+        arithmetic = evaluate(text)
+        if arithmetic and self._is_mostly_arithmetic(text, arithmetic):
+            return self._format_arithmetic(arithmetic)
+        return self._answer(text, arithmetic)
+
+    def _answer(self, text, arithmetic):
+        draft = ""
+        if self._looks_like_question(text):
+            results = self._search(self._clean_query(text, arithmetic))
+            if not results.startswith(NO_RESULTS):
+                return self._compose(results, arithmetic, text)
+        else:
+            draft = self._generate(INSTRUCTION + f"\nUser: {text}\nAssistant:")
+            marker = SEARCH_RE.search(draft)
+            if marker:
+                results = self._search(marker.group(1).strip())
+                if not results.startswith(NO_RESULTS):
+                    return self._compose(results, arithmetic,
+                                         marker.group(1))
+        local = lookup(text)
+        if local:
+            return self._compose(local, arithmetic, text)
+        body = ""
+        if draft:
+            cleaned = SEARCH_RE.sub("", self._clean(draft)).strip()
+            if coherent(cleaned):
+                body = cleaned
+        parts = [p for p in (body, self._format_arithmetic(arithmetic)) if p]
+        if parts:
+            return " ".join(parts)
+        return FALLBACK
+
+    @staticmethod
+    def _clean_query(text, arithmetic):
+        query = normalize(text)
+        for expr, _ in arithmetic:
+            query = query.replace(expr, " ")
+        query = FILLER_PHRASES.sub(" ", query)
+        query = re.sub(r"[^\w\s'-]", " ", query)
+        query = " ".join(query.split())
+        return query or text
+
+    def _compose(self, facts, arithmetic, query=""):
+        facts = " ".join(facts.split())
+        fragments = re.split(r"(?<=[.!?])\s+", facts)
+        wanted = keywords(query) if query else set()
+        explanatory = [f for f in fragments
+                       if len(f.split()) >= 6
+                       and re.search(r"\b(is|was|are|were|has|have)\b", f)
+                       and ":" not in f]
+        if wanted:
+            explanatory.sort(key=lambda f: -sum(1 for w in wanted
+                                                if w in f.lower()))
+        chosen = explanatory[:2] if explanatory else fragments[:2]
+        trimmed = " ".join(chosen)[:420].strip()
+        if arithmetic:
+            trimmed = f"{trimmed} {self._format_arithmetic(arithmetic)}".strip()
+        return trimmed
+
+    def _is_mostly_arithmetic(self, text, arithmetic):
+        leftover = normalize(text).lower()
+        for expr, _ in arithmetic:
+            leftover = leftover.replace(expr.lower(), " ")
+        words = [w for w in re.findall(r"[a-z]+", leftover)
+                 if w not in ARITH_FILLER]
+        return not words
+
+    @staticmethod
+    def _format_arithmetic(arithmetic):
+        return ", ".join(f"{expr} = {value}" for expr, value in arithmetic)
 
     @staticmethod
     def _clean(text):
@@ -80,9 +150,12 @@ class LocalSearchAgent:
             if not items:
                 result = "no results found."
             else:
-                first = json.loads(fetch_url(items[0]["url"], 800))
-                title = items[0]["title"]
-                result = f"{title}: {first.get('text', '')[:800]}"
+                preferred = [it for it in items
+                             if "wikipedia.org" in it.get("url", "")]
+                first = preferred[0] if preferred else items[0]
+                page = json.loads(fetch_url(first["url"], 2000))
+                title = first["title"]
+                result = f"{title}: {page.get('text', '')[:800]}"
         except Exception as exc:
             result = f"search failed: {exc}"
         self._search_cache[query] = result

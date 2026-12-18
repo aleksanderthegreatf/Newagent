@@ -18,36 +18,105 @@ class FakeTokenizer:
         return "text"
 
 
+def patch_web(results=None, error=None):
+    if error is not None:
+        return patch("ai_agent.local_agent.web_search",
+                     side_effect=RuntimeError(error))
+    return patch("ai_agent.local_agent.web_search",
+                 return_value=json.dumps({"results": [
+                     {"title": "France", "url": "https://x.test/f"}]}))
+
+
 class LocalSearchAgentTest(unittest.TestCase):
     def test_regex_finds_queries(self):
         self.assertEqual(
             SEARCH_RE.search("let me check [SEARCH: paris population]").group(1),
             "paris population")
 
-    def test_direct_answer_without_search(self):
+    def test_symbol_arithmetic_answered_locally(self):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
-        with patch.object(agent, "_generate", return_value="42"):
-            self.assertEqual(agent.run("what is 6x7"), "42")
+        self.assertEqual(agent.run("what is 6x7"), "6x7 = 42")
+
+    def test_word_arithmetic_answered_locally(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        self.assertEqual(agent.run("what is 12 times 12?"), "12 * 12 = 144")
+
+    def test_division_and_decimals(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        self.assertEqual(agent.run("15 / 4"), "15 / 4 = 3.75")
 
     def test_search_round_flow(self):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
-        replies = iter(["[SEARCH: france population]", "France has 68 million people."])
-        with patch.object(agent, "_generate", side_effect=lambda c: next(replies)), \
-             patch("ai_agent.local_agent.web_search",
-                   return_value=json.dumps({"results": [
-                       {"title": "France", "url": "https://x.test/f"}]})), \
+        with patch.object(agent, "_generate",
+                          return_value="[SEARCH: france population]"), \
+             patch_web(), \
              patch("ai_agent.local_agent.fetch_url",
-                   return_value=json.dumps({"text": "68 million", "url": "u"})):
+                   return_value=json.dumps(
+                       {"text": "France has 68 million people.", "url": "u"})):
             out = agent.run("france population")
         self.assertIn("68 million", out)
 
-    def test_search_failure_returns_gracefully(self):
-        agent = LocalSearchAgent(FakeModel(), FakeTokenizer(), max_rounds=1)
-        with patch.object(agent, "_generate", return_value="[SEARCH: x]"), \
-             patch("ai_agent.local_agent.web_search",
-                   side_effect=RuntimeError("down")):
-            out = agent.run("anything")
-        self.assertIn("search failed", out)
+    def test_question_searches_web_and_returns_facts(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch("ai_agent.local_agent.web_search",
+                   return_value=json.dumps({"results": [
+                       {"title": "Hamlet", "url": "https://x.test/h"}]})), \
+             patch("ai_agent.local_agent.fetch_url",
+                   return_value=json.dumps({"text": "Hamlet was written by "
+                                                    "William Shakespeare.",
+                                            "url": "u"})):
+            out = agent.run("who wrote Hamlet?")
+        self.assertIn("William Shakespeare", out)
+
+    def test_search_failure_falls_back_to_local_knowledge(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch_web(error="down"), \
+             patch("ai_agent.local_agent.lookup",
+                   return_value="Paris is the capital of France."):
+            out = agent.run("what is the capital of France?")
+        self.assertIn("Paris is the capital of France", out)
+
+    def test_search_failure_without_knowledge_is_graceful(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch_web(error="down"), \
+             patch("ai_agent.local_agent.lookup", return_value=""):
+            out = agent.run("what is quantum chromodynamics?")
+        self.assertNotIn("search failed", out)
+        self.assertIn("don't have a reliable answer", out)
+
+    def test_mixed_question_and_arithmetic(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch("ai_agent.local_agent.web_search",
+                   return_value=json.dumps({"results": [
+                       {"title": "Eiffel Tower", "url": "https://x.test/e"}]})), \
+             patch("ai_agent.local_agent.fetch_url",
+                   return_value=json.dumps(
+                       {"text": "The Eiffel Tower is in Paris, France.",
+                        "url": "u"})):
+            out = agent.run("tell me about the Eiffel Tower and what is 9x9?")
+        self.assertIn("Eiffel Tower", out)
+        self.assertIn("9x9 = 81", out)
+
+    def test_incoherent_generation_never_reaches_user(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch.object(agent, "_generate",
+                          return_value="c Thind wn t t then ivorere"), \
+             patch("ai_agent.local_agent.lookup", return_value=""):
+            out = agent.run("tell me a story")
+        self.assertNotIn("Thind", out)
+        self.assertIn("don't have a reliable answer", out)
+
+    def test_coherent_generation_is_kept(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch.object(agent, "_generate",
+                          return_value="The sun rises in the east."), \
+             patch("ai_agent.local_agent.lookup", return_value=""):
+            out = agent.run("give me a fact about the sun")
+        self.assertEqual(out, "The sun rises in the east.")
+
+    def test_greeting(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        self.assertIn("Hi!", agent.run("hello"))
 
 
 if __name__ == "__main__":
