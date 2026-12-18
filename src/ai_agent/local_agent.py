@@ -25,6 +25,7 @@ class LocalSearchAgent:
         self.tokenizer = tokenizer
         self.max_rounds = max_rounds
         self.max_chars = max_chars
+        self._search_cache = {}
 
     def run(self, user_input):
         context = INSTRUCTION + f"User: {user_input}\nAssistant:"
@@ -68,13 +69,18 @@ class LocalSearchAgent:
 
     def _search(self, query):
         import json
+        if query in self._search_cache:
+            return self._search_cache[query]
         try:
             out = json.loads(web_search(query, max_results=3))
             items = out.get("results", [])
             if not items:
-                return "no results found."
-            first = json.loads(fetch_url(items[0]["url"], 800))
-            title = items[0]["title"]
-            return f"{title}: {first.get('text', '')[:800]}"
+                result = "no results found."
+            else:
+                first = json.loads(fetch_url(items[0]["url"], 800))
+                title = items[0]["title"]
+                result = f"{title}: {first.get('text', '')[:800]}"
         except Exception as exc:
-            return f"search failed: {exc}"
+            result = f"search failed: {exc}"
+        self._search_cache[query] = result
+        return result
