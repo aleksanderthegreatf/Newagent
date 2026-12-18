@@ -1,4 +1,7 @@
+import json
 import re
+
+import numpy as np
 
 from .web import fetch_url, web_search
 
@@ -63,12 +66,12 @@ class LocalSearchAgent:
 
     def _generate(self, context):
         from .local_model.generate import generate
-        return generate(self.model, self.tokenizer, context[-self.model.config.context + 20:],
+        return generate(self.model, self.tokenizer,
+                        context[-self.model.config.context + 20:],
                         n_chars=self.max_chars, temperature=0.7, top_k=10,
-                        rng=__import__("numpy").random.default_rng(0))
+                        rng=np.random.default_rng(0))
 
     def _search(self, query):
-        import json
         if query in self._search_cache:
             return self._search_cache[query]
         try:

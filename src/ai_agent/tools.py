@@ -64,10 +64,6 @@ def build_default_tools(llm, image_client=None, video_client=None):
             "type": "object",
             "properties": {
                 "prompt": {"type": "string", "description": "What the text should contain."},
-                "max_tokens": {
-                    "type": "integer",
-                    "description": "Maximum length of the generated text.",
-                },
             },
             "required": ["prompt"],
         },
@@ -159,7 +155,7 @@ def build_default_tools(llm, image_client=None, video_client=None):
 
 
 def _make_generate_text(llm):
-    def generate_text(prompt, max_tokens=1024):
+    def generate_text(prompt):
         message = llm.chat(
             [{"role": "user", "content": prompt}],
             temperature=0.7,
