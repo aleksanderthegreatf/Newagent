@@ -118,6 +118,31 @@ The hosted-API agent (`build_agent_from_env()`) and the image/video tools
 remain available as optional extras — see `.env.example` if you want them;
 they are not needed for the CLI.
 
+## Chat with the agent over an API (with its own API key)
+
+Give other apps access to your agent through an authenticated local API:
+
+```bash
+ai-api keygen   # one-time: creates a key in .api_key (git-ignored)
+ai-api start    # activates the API until you press Ctrl-C
+ai-api key      # shows the current key
+ai-api keygen   # rotate: invalidates the old key
+```
+
+While `ai-api start` is running, anything with the key can chat with your
+model:
+
+```bash
+curl -X POST http://127.0.0.1:8000/chat \
+     -H "X-API-Key: <your key>" \
+     -d '{"message": "what is 12 times 12?"}'
+```
+
+The server binds to `127.0.0.1` only. In GitHub Codespaces, forward port
+8000 from the Ports panel and keep it **Private** so only you can reach it.
+You can also set the key via the `AGENT_API_KEY` environment variable or a
+Codespaces secret instead of the `.api_key` file.
+
 ## Tests
 
 ```bash
