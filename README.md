@@ -143,6 +143,16 @@ The server binds to `127.0.0.1` only. In GitHub Codespaces, forward port
 You can also set the key via the `AGENT_API_KEY` environment variable or a
 Codespaces secret instead of the `.api_key` file.
 
+While the server runs, one command sends it a message (uses the same key):
+
+```bash
+agent-ask "what is 12 times 12?"
+agent-ask "who wrote Hamlet?" --url http://127.0.0.1:8000/chat
+```
+
+Any AI assistant or script with terminal access can therefore talk to your
+model by running `agent-ask "<question>"` — the answer is printed to stdout.
+
 ## Tests
 
 ```bash

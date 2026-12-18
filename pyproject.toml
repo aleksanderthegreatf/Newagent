@@ -15,6 +15,7 @@ dev = []
 [project.scripts]
 ai-agent = "ai_agent.cli:main"
 ai-api = "ai_agent.api:main"
+agent-ask = "ai_agent.client:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

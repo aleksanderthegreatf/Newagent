@@ -80,7 +80,8 @@ BOILERPLATE_RE = re.compile(
     r"privacy policy|terms of use|cookie statement|advertisement|"
     r"affiliate|commission|disclosure|all rights reserved|subscribe|"
     r"sign up|sports betting|fitness testing|fitness resources|"
-    r"for other uses|disambiguation|redirect here|this article is about|"
+    r"deposit match|free spins|hot deals|welcome bonus|welcome player|"
+    r"bingo|club deals|for other uses|disambiguation|redirect here|this article is about|"
     r"from wikipedia|the free encyclopedia|see also|references|"
     r"external links|further information|for other|archived from the "
     r"original|retrieved", re.IGNORECASE)
