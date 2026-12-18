@@ -33,7 +33,7 @@ class LocalSearchAgent:
             results = self._search(query)
             context = (context + f" {draft[:match.start()]}"
                        f" [SEARCH: {query}] [RESULTS: {results}] Assistant:")
-        return self._generate(context).strip()
+        return SEARCH_RE.sub("", self._generate(context)).strip()
 
     def _generate(self, context):
         from .generate import generate
