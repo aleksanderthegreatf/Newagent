@@ -9,7 +9,6 @@ CORPUS_FILES = (
     "wiki_bulk.txt",
     "simplewiki_text.txt",
     "web_corpus.txt",
-    "combined_corpus.txt",
 )
 STOPWORDS = frozenset("""
 the a an and or of to in for on with is are was were be been being it its this
@@ -34,6 +33,7 @@ def _sentences():
     global _SENTENCES
     if _SENTENCES is None:
         _SENTENCES = []
+        seen = set()
         corpus_dir = _corpus_dir()
         if corpus_dir is not None:
             for name in CORPUS_FILES:
@@ -44,7 +44,8 @@ def _sentences():
                 for chunk in re.split(r"\n+", text):
                     for sentence in re.split(r"(?<=[.!?])\s+", chunk):
                         sentence = sentence.strip()
-                        if 40 <= len(sentence) <= 320:
+                        if 40 <= len(sentence) <= 320 and sentence not in seen:
+                            seen.add(sentence)
                             _SENTENCES.append(sentence)
     return _SENTENCES
 

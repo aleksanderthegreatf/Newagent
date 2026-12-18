@@ -38,6 +38,9 @@ FILLER_PHRASES = re.compile(
     r"when did|when was|why is|why are|how does|how do|explain|please|and)\b",
     re.IGNORECASE)
 NO_RESULTS = ("search failed", "no results found")
+RECENT_RE = re.compile(
+    r"\b(latest|recent|today|tonight|now|current|news|weather|score|won|"
+    r"winner|record|2025|2026)\b", re.IGNORECASE)
 
 
 SUBSENTENCE_RE = re.compile(
@@ -75,6 +78,7 @@ class LocalSearchAgent:
         self.tokenizer = tokenizer
         self.max_rounds = max_rounds
         self.max_chars = max_chars
+        self.rng = np.random.default_rng()
         self._search_cache = {}
 
     def run(self, user_input):
@@ -100,9 +104,10 @@ class LocalSearchAgent:
                 if not results.startswith(NO_RESULTS):
                     return self._compose(results, arithmetic,
                                          marker.group(1))
-        local = lookup(text)
-        if local:
-            return self._compose(local, arithmetic, text)
+        if not RECENT_RE.search(text):
+            local = lookup(text)
+            if local:
+                return self._compose(local, arithmetic, text)
         body = ""
         if draft:
             cleaned = SEARCH_RE.sub("", self._clean(draft)).strip()
@@ -169,7 +174,7 @@ class LocalSearchAgent:
         return generate(self.model, self.tokenizer,
                         context[-self.model.config.context + 20:],
                         n_chars=self.max_chars, temperature=0.7, top_k=10,
-                        rng=np.random.default_rng(0))
+                        rng=self.rng)
 
     def _search(self, query):
         if query in self._search_cache:

@@ -10,7 +10,7 @@ from .tokenizer import CharTokenizer
 
 def train(corpus_path, out_path, steps=2000, d_model=64, n_layers=2,
           n_heads=2, context=None, batch_size=32, lr=3e-3, seed=0,
-          log_every=100, init_from=None, vocab_from=None):
+          log_every=100, init_from=None, vocab_from=None, use_pos=False):
     default_context = 512
     rng = np.random.default_rng(seed)
     text = Path(corpus_path).read_text(encoding="utf-8")
@@ -29,7 +29,7 @@ def train(corpus_path, out_path, steps=2000, d_model=64, n_layers=2,
         tokenizer = CharTokenizer.from_text(vocab_text)
         config = Config(
             vocab_size=len(tokenizer), d_model=d_model, n_layers=n_layers,
-            n_heads=n_heads, context=context,
+            n_heads=n_heads, context=context, use_pos=use_pos,
         )
         model = Transformer(config, rng=rng)
     ids = np.array(tokenizer.encode(text), dtype=np.int64)
@@ -63,12 +63,14 @@ def main():
     parser.add_argument("--log-every", type=int, default=100)
     parser.add_argument("--init-from", default=None)
     parser.add_argument("--vocab-from", default=None)
+    parser.add_argument("--use-pos", action="store_true",
+                        help="add learned positional embeddings (fresh models)")
     args = parser.parse_args()
     train(args.corpus, args.out, steps=args.steps, d_model=args.d_model,
           n_layers=args.layers, n_heads=args.heads, context=args.context,
           batch_size=args.batch_size, lr=args.lr, seed=args.seed,
           log_every=args.log_every, init_from=args.init_from,
-          vocab_from=args.vocab_from)
+          vocab_from=args.vocab_from, use_pos=args.use_pos)
 
 
 if __name__ == "__main__":

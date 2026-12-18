@@ -10,13 +10,14 @@ from .tokenizer import CharTokenizer
 
 class Config:
     def __init__(self, vocab_size, d_model=64, n_layers=2, n_heads=2,
-                 context=64, d_hidden=None):
+                 context=64, d_hidden=None, use_pos=False):
         self.vocab_size = vocab_size
         self.d_model = d_model
         self.n_layers = n_layers
         self.n_heads = n_heads
         self.context = context
         self.d_hidden = d_hidden if d_hidden is not None else 4 * d_model
+        self.use_pos = use_pos
 
     def to_dict(self):
         return vars(self).copy()
@@ -73,6 +74,8 @@ class Transformer:
         h = config.d_hidden
         self.params = {}
         self.params["emb"] = rng.normal(0, 0.02, (v, d))
+        if self.config.use_pos:
+            self.params["pos"] = rng.normal(0, 0.02, (config.context, d))
         for i in range(config.n_layers):
             p = {}
             p["ln1_g"] = np.ones(d)
@@ -105,6 +108,8 @@ class Transformer:
         dh = d // h
         params = self.params
         x = params["emb"][ids]
+        if "pos" in params:
+            x = x + params["pos"][None, :t, :]
         stores = [] if cache is None else cache
         stores.append({"ids": ids})
         mask = self._mask(t, b)
@@ -218,6 +223,10 @@ class Transformer:
         demb = np.zeros_like(params["emb"])
         np.add.at(demb, ids_flat.reshape(-1), dx.reshape(-1, d))
         grads["emb"] += demb
+        if "pos" in params:
+            dpos = np.zeros_like(params["pos"])
+            dpos[:ids_flat.shape[1]] = dx.sum(axis=0)
+            grads["pos"] += dpos
         return loss, grads
 
     def load_params(self, path):

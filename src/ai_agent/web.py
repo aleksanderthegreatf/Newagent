@@ -50,12 +50,14 @@ def web_search(query, max_results=5):
     page = _fetch(
         "https://lite.duckduckgo.com/lite/?q=" + urllib.parse.quote(query)
     )
-    results = []
+    primary = []
+    fallback = []
     seen = set()
-    for match in re.finditer(r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
-                             page, flags=re.S):
-        url = urllib.parse.unquote(match.group(1))
-        title = re.sub(r"<[^>]+>", "", match.group(2)).strip()
+    for match in re.finditer(
+            r'<a([^>]*)href="([^"]+)"([^>]*)>(.*?)</a>', page, flags=re.S):
+        attrs = (match.group(1) + match.group(3)).lower()
+        url = urllib.parse.unquote(match.group(2))
+        title = re.sub(r"<[^>]+>", "", match.group(4)).strip()
         if url.startswith("//duckduckgo.com/l/?uddg="):
             url = url.split("uddg=")[1].split("&")[0]
             url = urllib.parse.unquote(url)
@@ -64,9 +66,9 @@ def web_search(query, max_results=5):
         if "duckduckgo.com" in url or url in seen:
             continue
         seen.add(url)
-        results.append({"title": title, "url": url})
-        if len(results) >= max_results:
-            break
+        (primary if "result-link" in attrs else fallback).append(
+            {"title": title, "url": url})
+    results = (primary + fallback)[:max_results]
     if not results:
         return json.dumps({"results": [], "note": "no results parsed"})
     return json.dumps({"results": results})
