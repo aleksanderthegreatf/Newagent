@@ -348,3 +348,123 @@ def fetch_url(url, max_chars=4000):
         pass
     return json.dumps({"url": url,
                        "text": _clean_page_text(extractor.chunks)[:max_chars]})
+
+
+WEATHER_RE = re.compile(
+    r"\b(weather|temperature|forecast|rain|raining|rainy|sunny|snow|"
+    r"windy|humid|hot|cold)\b", re.IGNORECASE)
+SPORTS_RE = re.compile(
+    r"\b(score|scores|match|matches|game|fixture|fixtures|kick.?off|"
+    r"league|cup|vs|versus|fc|united|city|nba|nfl|nhl|mlb|premier|"
+    r"laliga|liga|serie|bundesliga|soccer|football|basketball|"
+    r"baseball|hockey|cricket|tennis|afcon|world.?cup)\b", re.IGNORECASE)
+_WEATHER_STOP = re.compile(
+    r"\b(what|whats|is|the|like|in|at|for|today|tonight|now|current|"
+    r"temperature|forecast|weather|right|tell|me|about|there|a)\b",
+    re.IGNORECASE)
+_SPORTS_STOP = re.compile(
+    r"\b(what|whats|was|is|the|score|scores|last|latest|recent|match|"
+    r"matches|game|of|did|win|won|next|fixture|fixtures|result|results|"
+    r"when|does|play|playing|today|tonight|news|about|for|vs|versus|a)\b",
+    re.IGNORECASE)
+_WMO = {
+    0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast",
+    45: "fog", 48: "freezing fog", 51: "light drizzle", 53: "drizzle",
+    55: "heavy drizzle", 61: "light rain", 63: "rain", 65: "heavy rain",
+    66: "freezing rain", 71: "light snow", 73: "snow", 75: "heavy snow",
+    80: "light showers", 81: "showers", 82: "heavy showers",
+    95: "thunderstorm", 96: "thunderstorm with hail",
+    99: "severe thunderstorm",
+}
+
+
+def _get_json(url, timeout=8):
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "Mozilla/5.0 (compatible; ai-agent/0.1)"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8", "replace"))
+
+
+def weather_search(query, max_results=1):
+    """Current conditions from Open-Meteo (free, key-free)."""
+    if not WEATHER_RE.search(query or ""):
+        return json.dumps({"results": []})
+    place = _WEATHER_STOP.sub(" ", query or "").strip(" ,.?!:")
+    place = " ".join(place.split()[:4])
+    if not place:
+        return json.dumps({"results": []})
+    try:
+        geo = _get_json("https://geocoding-api.open-meteo.com/v1/search?"
+                        + urllib.parse.urlencode({"name": place, "count": 1}))
+        hits = geo.get("results") or []
+        if not hits:
+            return json.dumps({"results": []})
+        spot = hits[0]
+        name = ", ".join(x for x in (spot.get("name"), spot.get("country"))
+                         if x)
+        current = _get_json(
+            "https://api.open-meteo.com/v1/forecast?"
+            + urllib.parse.urlencode({
+                "latitude": spot["latitude"],
+                "longitude": spot["longitude"],
+                "current": "temperature_2m,weather_code,wind_speed_10m",
+            })).get("current", {})
+    except Exception:
+        return json.dumps({"results": []})
+    temp = current.get("temperature_2m")
+    if temp is None:
+        return json.dumps({"results": []})
+    sky = _WMO.get(current.get("weather_code"), "")
+    text = (f"Weather in {name}: {temp}°C"
+            + (f", {sky}" if sky else "")
+            + f", wind {current.get('wind_speed_10m', '?')} km/h")
+    return json.dumps({"results": [{
+        "title": f"Weather in {name}",
+        "url": "https://open-meteo.com",
+        "text": text,
+    }][:max_results]})
+
+
+def sports_search(query, max_results=2):
+    """Recent results and upcoming fixtures from TheSportsDB (free key)."""
+    if not SPORTS_RE.search(query or ""):
+        return json.dumps({"results": []})
+    team = re.sub(r"[^a-z0-9 ]", " ", (query or "").lower())
+    team = _SPORTS_STOP.sub(" ", team)
+    team = " ".join(team.split()[:4])
+    if not team:
+        return json.dumps({"results": []})
+    api = "https://www.thesportsdb.com/api/v1/json/123/"
+    try:
+        found = (_get_json(api + "searchteams.php?t="
+                           + urllib.parse.quote(team)).get("teams") or [])
+        if not found:
+            return json.dumps({"results": []})
+        club = found[0]
+        name = club.get("strTeam") or team
+        team_id = club.get("idTeam")
+        bits = []
+        if team_id:
+            past = (_get_json(api + "eventslast.php?id=" + team_id,
+                              timeout=10).get("results") or [])
+            if past:
+                ev = past[0]
+                bits.append(
+                    f"last result: {ev.get('strEvent')} "
+                    f"{ev.get('intHomeScore')}-{ev.get('intAwayScore')} "
+                    f"({ev.get('dateEvent')})")
+            nxt = (_get_json(api + "eventsnext.php?id=" + team_id,
+                             timeout=10).get("events") or [])
+            if nxt:
+                ev = nxt[0]
+                when = ev.get("strTimestamp") or ev.get("dateEvent") or ""
+                bits.append(f"next fixture: {ev.get('strEvent')} ({when})")
+    except Exception:
+        return json.dumps({"results": []})
+    if not bits:
+        return json.dumps({"results": []})
+    return json.dumps({"results": [{
+        "title": name,
+        "url": club.get("strWebsite") or "https://www.thesportsdb.com",
+        "text": f"{name}: " + "; ".join(bits),
+    }][:max_results]})

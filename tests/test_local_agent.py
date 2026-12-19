@@ -39,6 +39,12 @@ def patch_web(results=None, error=None):
     stack.enter_context(patch(
         "ai_agent.local_agent.youtube_search",
         return_value=json.dumps({"results": []})))
+    stack.enter_context(patch(
+        "ai_agent.local_agent.weather_search",
+        return_value=json.dumps({"results": []})))
+    stack.enter_context(patch(
+        "ai_agent.local_agent.sports_search",
+        return_value=json.dumps({"results": []})))
     return stack
 
 
@@ -155,6 +161,43 @@ class LocalSearchAgentTest(unittest.TestCase):
     def test_reply_cap_is_100_chars(self):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
         self.assertEqual(agent.max_chars, 100)
+
+    def test_weather_question_answered(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with ExitStack() as stack:
+            patch_web(results=[])
+            stack.enter_context(patch(
+                "ai_agent.local_agent.weather_search",
+                return_value=json.dumps({"results": [{
+                    "title": "Weather in London, United Kingdom",
+                    "text": "Weather in London, United Kingdom: "
+                            "11.2\u00b0C, light rain, wind 13 km/h"}]})))
+            answer = agent.run("What is the weather in London today?")
+        self.assertIn("Weather in London", answer)
+        self.assertIn("11.2", answer)
+
+    def test_sports_question_answered(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with ExitStack() as stack:
+            patch_web(results=[])
+            stack.enter_context(patch(
+                "ai_agent.local_agent.sports_search",
+                return_value=json.dumps({"results": [{
+                    "title": "Arsenal",
+                    "text": "Arsenal: last result: Arsenal vs Chelsea "
+                            "3-1 (2025-12-14)"}]})))
+            answer = agent.run("What was the last score for Arsenal?")
+        self.assertIn("Arsenal", answer)
+        self.assertIn("3-1", answer)
+
+    def test_sports_and_weather_gates_skip_other_topics(self):
+        from ai_agent.web import sports_search, weather_search
+        self.assertEqual(
+            json.loads(sports_search("What is photosynthesis?"))["results"],
+            [])
+        self.assertEqual(
+            json.loads(weather_search("Who wrote Hamlet?"))["results"],
+            [])
 
 
 if __name__ == "__main__":

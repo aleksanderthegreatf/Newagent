@@ -7,7 +7,8 @@ import numpy as np
 
 from .calculator import evaluate, normalize
 from .knowledge import STOPWORDS, coherent, keywords, lookup
-from .web import (fetch_url, split_sentences, web_search, wiki_search,
+from .web import (SPORTS_RE, WEATHER_RE, fetch_url, sports_search,
+                  split_sentences, web_search, weather_search, wiki_search,
                   wiki_text_search, wikidata_search, youtube_search)
 
 INSTRUCTION = (
@@ -277,6 +278,8 @@ class LocalSearchAgent:
                          if f.startswith("Latest on YouTube")]
         wikidata_frags = [f for f in fragments
                           if f.startswith("Wikidata facts about ")]
+        weather_frags = [f for f in fragments if f.startswith("Weather - ")]
+        sports_frags = [f for f in fragments if f.startswith("Sports - ")]
         if recent and youtube_frags:
             pool = explanatory + youtube_frags
             pool.sort(key=lambda f: (
@@ -289,8 +292,14 @@ class LocalSearchAgent:
             if not chosen:
                 chosen = [f for f in fragments
                           if not f.startswith("Latest on YouTube")][:2]
-        if (wanted and not recent and wikidata_frags
-                and (require_number or who_query)):
+        if WEATHER_RE.search(query or "") and weather_frags:
+            chosen = [re.sub(r"^Weather - ", "", weather_frags[0])]
+        elif SPORTS_RE.search(query or "") and sports_frags:
+            rest = [f for f in chosen if not f.startswith("Sports - ")]
+            chosen = [re.sub(r"^Sports - ", "", sports_frags[0])] \
+                + rest[:1]
+        elif (wanted and not recent and wikidata_frags
+              and (require_number or who_query)):
             pool = explanatory + wikidata_frags
             pool.sort(key=lambda f: (
                 -_hits(f, hints or wanted)
@@ -356,9 +365,12 @@ class LocalSearchAgent:
                         n_chars=self.max_chars, temperature=0.7, top_k=10,
                         rng=self.rng)
 
-    def _search(self, query, text="", sources=("wiki", "wikidata", "youtube", "local")):
-        """Consult Wikipedia, YouTube and own knowledge; every answer uses
-        all three together. DDG web search backs up the Wikipedia leg."""
+    def _search(self, query, text="",
+                sources=("wiki", "wikidata", "youtube", "weather", "sports",
+                         "local")):
+        """Consult Wikipedia, Wikidata, YouTube, weather, sports and own
+        knowledge; every answer uses all of them together. DDG web search
+        backs up the Wikipedia leg."""
         if query in self._search_cache:
             return self._search_cache[query]
         parts = []
@@ -375,6 +387,10 @@ class LocalSearchAgent:
             parts.append(part)
         if "youtube" in sources:
             parts.append(self._youtube_leg(query))
+        if "weather" in sources:
+            parts.append(self._weather_leg(query))
+        if "sports" in sources:
+            parts.append(self._sports_leg(query))
         if "local" in sources and text:
             try:
                 local = lookup(text)
@@ -455,6 +471,30 @@ class LocalSearchAgent:
                 parts.append(f"Latest on YouTube - {title}: {text}")
             elif title:
                 parts.append(f"Latest on YouTube - {title}")
+        return " ".join(parts)
+
+    def _weather_leg(self, query):
+        try:
+            results = json.loads(weather_search(query)).get("results", [])
+        except Exception:
+            return ""
+        parts = []
+        for item in results[:1]:
+            text = (item.get("text") or "").strip()
+            if text:
+                parts.append(f"Weather - {text}")
+        return " ".join(parts)
+
+    def _sports_leg(self, query):
+        try:
+            results = json.loads(sports_search(query)).get("results", [])
+        except Exception:
+            return ""
+        parts = []
+        for item in results[:2]:
+            text = (item.get("text") or "").strip()
+            if text:
+                parts.append(f"Sports - {text}")
         return " ".join(parts)
 
     def _wikidata_leg(self, query):
