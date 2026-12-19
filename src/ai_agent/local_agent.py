@@ -52,8 +52,10 @@ RECENT_RE = re.compile(
 MEASURE_RE = re.compile(
     r"\bhow\s+(tall|high|long|deep|far|wide|big|large|heavy|much|many|old|"
     r"fast|hot|cold)\b", re.IGNORECASE)
-MEASURE_HINTS = {
-    "tall": ("height", "elevation", "tall", "high", "rises", "sea level",
+WHO_RE = re.compile(r"\s*who\b", re.IGNORECASE)
+WRITE_BY_RE = re.compile(
+    r"\b(wrote|written|authored|created)\b[^.]{0,40}?\bby\b", re.IGNORECASE)
+MEASURE_HINTS = {    "tall": ("height", "elevation", "tall", "high", "rises", "sea level",
              "metres", "meters", "feet"),
     "high": ("height", "elevation", "high", "rises", "sea level",
              "metres", "meters", "feet"),
@@ -231,17 +233,33 @@ class LocalSearchAgent:
                        and re.search(r"\b(is|was|are|were|has|have)\b", f)
                        and ":" not in f]
         if wanted:
+            def _hits(f, terms):
+                return sum(1 for w in terms
+                           if re.search(r"\b" + re.escape(w) + r"\b",
+                                        f.lower()))
             if require_number:
                 explanatory.sort(key=lambda f: (
-                    -sum(1 for h in hints
-                         if re.search(r"\b" + re.escape(h) + r"\b",
-                                      f.lower())),
-                    -sum(1 for w in wanted if w in f.lower()),
+                    -_hits(f, hints),
+                    -_hits(f, wanted),
                     -_digit_ratio(f)))
             else:
-                explanatory.sort(key=lambda f: (
-                    -sum(1 for w in wanted if w in f.lower()),
-                    _digit_ratio(f)))
+                who_query = bool(WHO_RE.match(query or ""))
+                proper = []
+                if who_query and query:
+                    words = query.split()
+                    proper = [w for w in words[1:]
+                              if re.match(r"^[A-Z][a-zA-Z']+$", w)]
+
+                def _who_boost(f):
+                    return (bool(proper) and any(p in f for p in proper)
+                            and bool(WRITE_BY_RE.search(f)))
+
+                indexed = [(f, i) for i, f in enumerate(explanatory)]
+                indexed.sort(key=lambda fi: (
+                    -(_hits(fi[0], wanted)
+                      + (1 if _who_boost(fi[0]) else 0)),
+                    fi[1]))
+                explanatory = [f for f, _ in indexed]
         chosen = explanatory[:2] if explanatory else fragments[:2]
         if require_number:
             chosen = ([f for f in chosen if _has_number(f)]
@@ -319,7 +337,7 @@ class LocalSearchAgent:
         hits = []
         for _ in range(2):
             try:
-                hits = json.loads(wiki_text_search(query, max_results=1)).get(
+                hits = json.loads(wiki_text_search(query, max_results=2)).get(
                     "results", [])
             except Exception:
                 hits = []
@@ -328,8 +346,16 @@ class LocalSearchAgent:
             time.sleep(1)
         try:
             if hits:
-                page = json.loads(fetch_url(hits[0]["url"], 12000))
-                return f"{hits[0]['title']}: {page.get('text', '')}"
+                query_words = set(re.findall(r"[a-z]+", query.lower()))
+                hits.sort(key=lambda h: (
+                    -len(query_words & set(re.findall(
+                        r"[a-z]+", h["title"].lower()))),
+                    len(h["title"])))
+                parts = []
+                for hit in hits[:2]:
+                    page = json.loads(fetch_url(hit["url"], 8000))
+                    parts.append(f"{hit['title']} - {page.get('text', '')}")
+                return " ".join(parts)
         except Exception:
             pass
         for _ in range(2):
@@ -344,7 +370,7 @@ class LocalSearchAgent:
                                  if "wikipedia.org" in it.get("url", "")]
                     first = preferred[0] if preferred else items[0]
                     page = json.loads(fetch_url(first["url"], 12000))
-                    return f"{first['title']}: {page.get('text', '')}"
+                    return f"{first['title']} - {page.get('text', '')}"
             except Exception:
                 pass
             time.sleep(1)
@@ -361,5 +387,5 @@ class LocalSearchAgent:
             text = (video.get("text") or "").strip()
             title = (video.get("title") or "").strip()
             if text and title:
-                parts.append(f"YouTube - {title}: {text}")
+                parts.append(f"YouTube video {title} - {text}")
         return " ".join(parts)

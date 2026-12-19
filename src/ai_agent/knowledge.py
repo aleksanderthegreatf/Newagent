@@ -68,8 +68,11 @@ SYNONYMS = {
     "winner": ("champion", "champions", "won", "victor"),
     "big": ("large", "largest"),
     "make": ("made", "built", "created"),
+    "wrote": ("written", "writing", "authored", "author"),
+    "written": ("wrote", "writing", "authored"),
+    "made": ("make", "built", "created"),
+    "capital": ("capital city",),
 }
-
 
 def keywords(text):
     found = {w for w in re.findall(r"[a-z]{3,}", text.lower())
