@@ -88,7 +88,8 @@ def lookup(query, max_sentences=2, max_chars=420):
     scored = []
     for sentence in _sentences():
         low = sentence.lower()
-        score = sum(1 for w in wanted if w in low)
+        score = sum(1 for w in wanted
+                    if re.search(r"\b" + re.escape(w) + r"\b", low))
         if score:
             scored.append((score, len(sentence), sentence))
     if not scored:

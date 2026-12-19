@@ -31,6 +31,12 @@ GREETING = ("Hi! I'm a small local AI. Ask me a question and I will answer "
             "from what I know or search the web.")
 FALLBACK = ("I don't have a reliable answer for that yet. Rephrase it as a "
             "question (for example: 'what is ...') and I will look it up.")
+CODE_REQUEST_RE = re.compile(
+    r"\b(write|make|generate|create|build|give)\b[^.?!]{0,40}"
+    r"\b(code|program|script|software|app|website|game)\b", re.IGNORECASE)
+CODE_REPLY = ("I can't write code - I'm a tiny 856K-parameter retrieval agent. "
+              "I can look up facts and do arithmetic, but for writing code "
+              "you'll want a coding assistant (GitHub Copilot, ChatGPT, ...).")
 
 
 FILLER_PHRASES = re.compile(
@@ -85,6 +91,8 @@ class LocalSearchAgent:
         text = user_input.strip()
         if GREETING_RE.match(text):
             return GREETING
+        if CODE_REQUEST_RE.search(text):
+            return CODE_REPLY
         arithmetic = evaluate(text)
         if arithmetic and self._is_mostly_arithmetic(text, arithmetic):
             return self._format_arithmetic(arithmetic)
@@ -92,7 +100,7 @@ class LocalSearchAgent:
 
     def _answer(self, text, arithmetic):
         draft = ""
-        if self._looks_like_question(text):
+        if self._looks_like_question(text) or self._looks_like_claim(text):
             results = self._search(self._clean_query(text, arithmetic))
             if not results.startswith(NO_RESULTS):
                 return self._compose(results, arithmetic, text)
@@ -106,7 +114,7 @@ class LocalSearchAgent:
                                          marker.group(1))
         if not RECENT_RE.search(text):
             local = lookup(text)
-            if local:
+            if local and not self._is_echo(text, local):
                 return self._compose(local, arithmetic, text)
         body = ""
         if draft:
@@ -117,6 +125,21 @@ class LocalSearchAgent:
         if parts:
             return " ".join(parts)
         return FALLBACK
+
+    @staticmethod
+    def _looks_like_claim(text):
+        words = text.split()
+        return len(words) >= 8 and text.rstrip().endswith(".")
+
+    @staticmethod
+    def _is_echo(query, text):
+        query_words = re.findall(r"[a-z']+", normalize(query).lower())
+        hay = " ".join(re.findall(r"[a-z']+", text.lower()))
+        for start in range(max(len(query_words) - 7, 0)):
+            window = " ".join(query_words[start:start + 8])
+            if window in hay:
+                return True
+        return False
 
     @staticmethod
     def _clean_query(text, arithmetic):

@@ -121,3 +121,53 @@ class LocalSearchAgentTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClaimAndCodeRequestTest(unittest.TestCase):
+    def test_code_request_gets_honest_reply(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch.object(agent, "_search") as mock_search, \
+             patch("ai_agent.local_agent.lookup") as mock_lookup:
+            out = agent.run("Can you search the web to make me a small code")
+        mock_search.assert_not_called()
+        mock_lookup.assert_not_called()
+        self.assertIn("can't write code", out)
+
+    def test_declarative_claim_is_fact_checked_on_web(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        claim = ("South Asia is the region where women make up the smallest "
+                 "proportion of researchers: 17%.")
+        with patch("ai_agent.local_agent.web_search",
+                   return_value=json.dumps({"results": [
+                       {"title": "Women in science",
+                        "url": "https://x.test/w"}]})), \
+             patch("ai_agent.local_agent.fetch_url",
+                   return_value=json.dumps(
+                       {"text": "South Asia had the smallest share of women "
+                                "researchers at 17 percent.", "url": "u"})):
+            out = agent.run(claim)
+        self.assertIn("17", out)
+
+    def test_corpus_echo_of_the_claim_itself_is_rejected(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        claim = ("South Asia is the region where women make up the smallest "
+                 "proportion of researchers: 17%.")
+        with patch_web(error="down"), \
+             patch("ai_agent.local_agent.lookup",
+                   return_value=claim + " Southeast Asia is different."):
+            out = agent.run(claim)
+        self.assertNotIn("smallest proportion of researchers", out.split(
+            "I don't")[0])
+        self.assertIn("don't have a reliable answer", out)
+
+    def test_short_imperative_still_uses_generation(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch.object(agent, "_generate",
+                          return_value="The sun rises in the east."), \
+             patch("ai_agent.local_agent.lookup", return_value=""):
+            out = agent.run("tell me a fact about the sun")
+        self.assertEqual(out, "The sun rises in the east.")
+
+
+if __name__ == "__main__":
+    unittest.main()
