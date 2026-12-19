@@ -110,6 +110,62 @@ def web_search(query, max_results=5):
     return json.dumps({"results": results})
 
 
+def youtube_search(query, max_results=2):
+    """Search YouTube via its public web-client endpoint; returns titles
+    and description snippets as text sources."""
+    if not query or not query.strip():
+        return json.dumps({"results": []})
+    body = json.dumps({
+        "context": {"client": {"clientName": "WEB",
+                               "clientVersion": "2.20240101.00.00",
+                               "hl": "en", "gl": "US"}},
+        "query": query,
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        "https://www.youtube.com/youtubei/v1/search?prettyPrint=false",
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0 (compatible; ai-agent/0.1)",
+            "Accept-Language": "en",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            data = json.loads(response.read().decode("utf-8", "replace"))
+    except Exception:
+        return json.dumps({"results": []})
+    videos = []
+
+    def _walk(node):
+        if isinstance(node, dict):
+            if "videoRenderer" in node:
+                video = node["videoRenderer"]
+                title = "".join(run.get("text", "") for run in
+                                video.get("title", {}).get("runs", []))
+                snippet = "".join(run.get("text", "") for run in
+                                  video.get("descriptionSnippet", {})
+                                  .get("runs", []))
+                video_id = video.get("videoId", "")
+                if video_id:
+                    videos.append({
+                        "title": title,
+                        "url": "https://www.youtube.com/watch?v=" + video_id,
+                        "text": snippet,
+                    })
+                return
+            for value in node.values():
+                _walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                _walk(value)
+
+    _walk(data.get("contents", {}))
+    if not videos:
+        return json.dumps({"results": []})
+    return json.dumps({"results": videos[:max_results]})
+
+
 BOILERPLATE_RE = re.compile(
     r"jump to content|main menu|move to sidebar|hide navigation|navigation "
     r"menu|contents? \(top\)|random article|recent changes|upload file|"

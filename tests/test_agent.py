@@ -195,6 +195,20 @@ class WebToolsTest(unittest.TestCase):
         self.assertEqual(out["results"][0]["url"],
                          "https://en.wikipedia.org/wiki/Mount_Everest")
 
+    def test_youtube_search_parses_video_renderers(self):
+        from ai_agent.web import youtube_search
+        api_page = json.dumps({"contents": {"a": {"b": [
+            {"videoRenderer": {"videoId": "abc123",
+                               "title": {"runs": [{"text": "Everest facts"}]},
+                               "descriptionSnippet": {"runs": [
+                                   {"text": "8,849 metres tall"}]}}},
+        ]}}})
+        with patch("ai_agent.web.urllib.request.urlopen",
+                   self._fake_urlopen(api_page)):
+            out = json.loads(youtube_search("everest"))
+        self.assertEqual(out["results"][0]["title"], "Everest facts")
+        self.assertIn("abc123", out["results"][0]["url"])
+
     def test_fetch_url_extracts_text(self):
         from ai_agent.web import fetch_url
         page = "<html><body><h1>Hi</h1><script>bad()</script><p>Hello world</p></body></html>"

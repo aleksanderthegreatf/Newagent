@@ -1,5 +1,6 @@
 import json
 import unittest
+from contextlib import ExitStack
 from unittest.mock import patch
 
 from ai_agent.local_agent import LocalSearchAgent, SEARCH_RE
@@ -19,12 +20,23 @@ class FakeTokenizer:
 
 
 def patch_web(results=None, error=None):
+    """Stub every external source the agent consults."""
+    stack = ExitStack()
     if error is not None:
-        return patch("ai_agent.local_agent.web_search",
-                     side_effect=RuntimeError(error))
-    return patch("ai_agent.local_agent.web_search",
-                 return_value=json.dumps({"results": [
-                     {"title": "France", "url": "https://x.test/f"}]}))
+        stack.enter_context(patch("ai_agent.local_agent.web_search",
+                                  side_effect=RuntimeError(error)))
+    else:
+        stack.enter_context(patch(
+            "ai_agent.local_agent.web_search",
+            return_value=json.dumps({"results": [
+                {"title": "France", "url": "https://x.test/f"}]})))
+    stack.enter_context(patch(
+        "ai_agent.local_agent.wiki_text_search",
+        return_value=json.dumps({"results": []})))
+    stack.enter_context(patch(
+        "ai_agent.local_agent.youtube_search",
+        return_value=json.dumps({"results": []})))
+    return stack
 
 
 class LocalSearchAgentTest(unittest.TestCase):
@@ -49,6 +61,11 @@ class LocalSearchAgentTest(unittest.TestCase):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
         with patch.object(agent, "_generate",
                           return_value="[SEARCH: france population]"), \
+             patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.lookup", return_value=""), \
              patch_web(), \
              patch("ai_agent.local_agent.fetch_url",
                    return_value=json.dumps(
@@ -58,7 +75,11 @@ class LocalSearchAgentTest(unittest.TestCase):
 
     def test_question_searches_web_and_returns_facts(self):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
-        with patch("ai_agent.local_agent.web_search",
+        with patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.web_search",
                    return_value=json.dumps({"results": [
                        {"title": "Hamlet", "url": "https://x.test/h"}]})), \
              patch("ai_agent.local_agent.fetch_url",
@@ -86,7 +107,11 @@ class LocalSearchAgentTest(unittest.TestCase):
 
     def test_mixed_question_and_arithmetic(self):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
-        with patch("ai_agent.local_agent.web_search",
+        with patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.web_search",
                    return_value=json.dumps({"results": [
                        {"title": "Eiffel Tower", "url": "https://x.test/e"}]})), \
              patch("ai_agent.local_agent.fetch_url",
@@ -143,6 +168,8 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
                         "url": "https://x.test/w"}]})), \
              patch("ai_agent.local_agent.wiki_text_search",
                    return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.fetch_url",
                    return_value=json.dumps(
                        {"text": "South Asia had the smallest share of women "
@@ -172,7 +199,12 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
 
     def test_measure_question_returns_numeric_web_answer(self):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
-        with patch_web(), \
+        with patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.lookup", return_value=""), \
+             patch_web(), \
              patch("ai_agent.local_agent.fetch_url",
                    return_value=json.dumps(
                        {"text": "Denali has an elevation of 6,190 metres "
@@ -182,7 +214,11 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
 
     def test_measure_question_rejects_numberless_answers(self):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
-        with patch_web(), \
+        with patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": []})), \
+             patch_web(), \
              patch("ai_agent.local_agent.fetch_url",
                    return_value=json.dumps(
                        {"text": "Grossglockner is the tallest mountain in "
@@ -206,7 +242,14 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
             return json.dumps({"results": [
                 {"title": "Everest", "url": "https://x.test/e"}]})
 
-        with patch("ai_agent.local_agent.web_search",
+        with patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.wiki_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.lookup", return_value=""), \
+             patch("ai_agent.local_agent.web_search",
                    side_effect=flaky_search), \
              patch("ai_agent.local_agent.fetch_url",
                    return_value=json.dumps(

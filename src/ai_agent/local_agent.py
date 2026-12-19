@@ -6,7 +6,7 @@ import numpy as np
 from .calculator import evaluate, normalize
 from .knowledge import STOPWORDS, coherent, keywords, lookup
 from .web import (fetch_url, split_sentences, web_search, wiki_search,
-                  wiki_text_search)
+                  wiki_text_search, youtube_search)
 
 INSTRUCTION = (
     "You are a helpful assistant. To look something up on the internet, "
@@ -133,12 +133,10 @@ class LocalSearchAgent:
                  and not self._looks_like_question(text))
         stat_nums = (re.findall(r"\d+(?:[.,]\d+)?", text) if claim else [])
         if self._looks_like_question(text) or claim:
-            prefer_wiki = self._looks_like_question(text)
             results = self._search(self._clean_query(text, arithmetic),
-                                   prefer_wiki=prefer_wiki)
+                                   text=text)
             if results.startswith(NO_RESULTS):
-                results = self._search(self._key_query(text),
-                                       prefer_wiki=prefer_wiki)
+                results = self._search(self._key_query(text), text=text)
             if not results.startswith(NO_RESULTS):
                 web_answer = self._compose(results, arithmetic, text,
                                            require_number=bool(measure_word),
@@ -146,8 +144,14 @@ class LocalSearchAgent:
                                            stat_nums=stat_nums)
                 if web_answer:
                     return web_answer
-            local = "" if RECENT_RE.search(text) else lookup(text)
-            if local and not self._is_echo(text, local):
+            if RECENT_RE.search(text):
+                local = ""
+            else:
+                local = self._search(self._key_query(text), text=text,
+                                     sources=("local",))
+                if local.startswith(NO_RESULTS) or self._is_echo(text, local):
+                    local = ""
+            if local:
                 local_answer = self._compose(local, arithmetic, text,
                                              require_number=bool(measure_word),
                                              measure_word=measure_word,
@@ -158,15 +162,19 @@ class LocalSearchAgent:
             draft = self._generate(INSTRUCTION + f"\nUser: {text}\nAssistant:")
             marker = SEARCH_RE.search(draft)
             if marker:
-                results = self._search(marker.group(1).strip())
+                results = self._search(marker.group(1).strip(),
+                                       text=marker.group(1))
                 if results.startswith(NO_RESULTS):
-                    results = self._search(self._key_query(marker.group(1)))
+                    results = self._search(self._key_query(marker.group(1)),
+                                           text=marker.group(1))
                 if not results.startswith(NO_RESULTS):
                     return self._compose(results, arithmetic,
                                          marker.group(1))
         if not measure and not RECENT_RE.search(text):
-            local = lookup(text)
-            if local and not self._is_echo(text, local):
+            local = self._search(self._key_query(text), text=text,
+                                 sources=("local",))
+            if not local.startswith(NO_RESULTS) \
+                    and not self._is_echo(text, local):
                 return self._compose(local, arithmetic, text)
         body = ""
         if draft:
@@ -212,7 +220,9 @@ class LocalSearchAgent:
     def _compose(self, facts, arithmetic, query="", require_number=False,
                  measure_word=None, stat_nums=()):
         facts = " ".join(facts.split())
-        fragments = [_refine(f) for f in split_sentences(facts)]
+        fragments = [f for f in
+                     [_refine(f) for f in split_sentences(facts)]
+                     if not f.rstrip().endswith("?")]
         wanted = keywords(query) if query else set()
         hints = MEASURE_HINTS.get(measure_word or "", ())
         explanatory = [f for f in fragments
@@ -281,40 +291,66 @@ class LocalSearchAgent:
                         n_chars=self.max_chars, temperature=0.7, top_k=10,
                         rng=self.rng)
 
-    def _search(self, query, prefer_wiki=True):
+    def _search(self, query, text="", sources=("wiki", "youtube", "local")):
+        """Consult Wikipedia, YouTube and own knowledge; every answer uses
+        all three together. DDG web search backs up the Wikipedia leg."""
         if query in self._search_cache:
             return self._search_cache[query]
+        parts = []
+        if "wiki" in sources:
+            parts.append(self._wiki_leg(query))
+        if "youtube" in sources:
+            parts.append(self._youtube_leg(query))
+        if "local" in sources and text:
+            try:
+                local = lookup(text)
+            except Exception:
+                local = ""
+            if local and not self._is_echo(text, local):
+                parts.append(local)
+        result = " ".join(p for p in parts if p.strip())
+        if not result:
+            result = NO_RESULTS[0] + "."
+        self._search_cache[query] = result
+        return result
+
+    def _wiki_leg(self, query):
+        try:
+            hits = json.loads(wiki_text_search(query, max_results=1)).get(
+                "results", [])
+            if hits:
+                page = json.loads(fetch_url(hits[0]["url"], 12000))
+                return f"{hits[0]['title']}: {page.get('text', '')}"
+        except Exception:
+            pass
         try:
             out = json.loads(web_search(query, max_results=3))
             items = out.get("results", [])
-            if not prefer_wiki:
-                wiki_text = json.loads(
-                    wiki_text_search(query, max_results=1)).get(
-                    "results", [])
-                items = wiki_text + items
             if not items:
                 items = json.loads(
                     wiki_search(query, max_results=3)).get("results", [])
+            if not items:
+                return ""
             preferred = [it for it in items
                          if "wikipedia.org" in it.get("url", "")]
-            if not preferred and prefer_wiki:
-                wiki = json.loads(
-                    wiki_search(query, max_results=1)).get("results", [])
-                if wiki:
-                    items = wiki + items
-                    preferred = wiki
             first = preferred[0] if preferred else items[0]
-            if prefer_wiki:
-                page = json.loads(fetch_url(first["url"], 12000))
-                title = first["title"]
-                result = f"{title}: {page.get('text', '')}"
-            else:
-                parts = []
-                for item in (preferred or items)[:2]:
-                    page = json.loads(fetch_url(item["url"], 8000))
-                    parts.append(f"{item['title']}: {page.get('text', '')}")
-                result = " ".join(parts)
-        except Exception as exc:
-            result = f"search failed: {exc}"
-        self._search_cache[query] = result
-        return result
+            page = json.loads(fetch_url(first["url"], 12000))
+            return f"{first['title']}: {page.get('text', '')}"
+        except Exception:
+            return ""
+
+    def _youtube_leg(self, query):
+        try:
+            videos = json.loads(youtube_search(query, max_results=2)).get(
+                "results", [])
+        except Exception:
+            return ""
+        parts = []
+        for video in videos[:2]:
+            text = (video.get("text") or "").strip()
+            title = (video.get("title") or "").strip()
+            if text:
+                parts.append(f"YouTube - {title}: {text}")
+            elif title:
+                parts.append(f"YouTube has a video titled {title}.")
+        return " ".join(parts)
