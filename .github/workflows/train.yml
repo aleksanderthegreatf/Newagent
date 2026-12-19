@@ -1,0 +1,53 @@
+name: Train model chunk
+
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: "Training steps for this run"
+        default: "5000"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install numpy
+
+      - name: Train chunk (resumes from checkpoint, saves at end)
+        run: |
+          PYTHONPATH=src python3 -m ai_agent.local_model.train \
+            --corpus corpus/stage4_corpus.txt \
+            --out checkpoints/model_v2 \
+            --steps "${{ github.event.inputs.steps || '5000' }}" \
+            --d-model 128 --layers 4 --heads 4 --context 512 \
+            --batch-size 16 --lr 3e-4 \
+            --init-from checkpoints/model_v2 \
+            --log-every 100
+
+      - name: Commit updated checkpoint
+        run: |
+          git config user.name "training-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add checkpoints/
+          if git diff --cached --quiet; then
+            echo "No checkpoint changes to commit."
+          else
+            git commit -m "Training: +${{ github.event.inputs.steps || '5000' }} steps (GitHub Actions)"
+            git push origin main
+          fi
