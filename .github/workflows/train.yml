@@ -1,10 +1,8 @@
 name: Nightly training
 
 on:
-  schedule:
-    # 09pm Sydney (AEDT, UTC+11) = 10:00 UTC.
-    # Note: during Australian winter (AEST, UTC+10) this fires at 8pm Sydney.
-    - cron: "0 10 * * *"
+  # Schedule paused at 8,900 steps at the owner's request. To resume nightly
+  # training, re-add:  schedule:  - cron: "0 10 * * *"  (9pm Sydney AEDT)
   workflow_dispatch:
     inputs:
       chunks:
