@@ -195,19 +195,37 @@ class WebToolsTest(unittest.TestCase):
         self.assertEqual(out["results"][0]["url"],
                          "https://en.wikipedia.org/wiki/Mount_Everest")
 
-    def test_youtube_search_parses_video_renderers(self):
-        from ai_agent.web import youtube_search
-        api_page = json.dumps({"contents": {"a": {"b": [
-            {"videoRenderer": {"videoId": "abc123",
-                               "title": {"runs": [{"text": "Everest facts"}]},
-                               "descriptionSnippet": {"runs": [
-                                   {"text": "8,849 metres tall"}]}}},
-        ]}}})
-        with patch("ai_agent.web.urllib.request.urlopen",
-                   self._fake_urlopen(api_page)):
-            out = json.loads(youtube_search("everest"))
-        self.assertEqual(out["results"][0]["title"], "Everest facts")
-        self.assertIn("abc123", out["results"][0]["url"])
+    def test_wikidata_search_renders_structured_facts(self):
+        from ai_agent.web import wikidata_search
+        search_response = {"search": [
+            {"id": "Q513", "label": "Mount Everest",
+             "description": "Earth's highest mountain"}]}
+        elevation_claim = {"mainsnak": {
+            "snaktype": "value",
+            "datavalue": {"value": {
+                "amount": "+8848.86",
+                "unit": "http://www.wikidata.org/entity/Q11573"}}}}
+        country_claim = {"mainsnak": {
+            "snaktype": "value",
+            "datavalue": {"value": {
+                "entityType": "item", "id": "Q837"}}}}
+        claims_response = {"entities": {"Q513": {"claims": {
+            "P2044": [elevation_claim],
+            "P17": [country_claim]}}}}
+        labels_response = {"entities": {"Q837": {"labels": {
+            "en": {"value": "Nepal"}}}}}
+        with patch("ai_agent.web._wd_api", side_effect=[
+                search_response, claims_response, labels_response]):
+            out = json.loads(wikidata_search("Mount Everest"))
+        result = out["results"][0]
+        self.assertEqual(result["title"], "Mount Everest")
+        self.assertIn("8848.86 metre", result["text"])
+        self.assertIn("Nepal", result["text"])
+        self.assertNotIn("(value", result["text"])
+
+    def test_wikidata_search_rejects_empty_query(self):
+        from ai_agent.web import wikidata_search
+        self.assertEqual(json.loads(wikidata_search("  "))["results"], [])
 
     def test_fetch_url_extracts_text(self):
         from ai_agent.web import fetch_url

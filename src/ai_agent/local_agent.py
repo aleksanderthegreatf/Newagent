@@ -7,7 +7,7 @@ import numpy as np
 from .calculator import evaluate, normalize
 from .knowledge import STOPWORDS, coherent, keywords, lookup
 from .web import (fetch_url, split_sentences, web_search, wiki_search,
-                  wiki_text_search, youtube_search)
+                  wiki_text_search, wikidata_search)
 
 INSTRUCTION = (
     "You are a helpful assistant. To look something up on the internet, "
@@ -310,7 +310,7 @@ class LocalSearchAgent:
                         n_chars=self.max_chars, temperature=0.7, top_k=10,
                         rng=self.rng)
 
-    def _search(self, query, text="", sources=("wiki", "youtube", "local")):
+    def _search(self, query, text="", sources=("wiki", "wikidata", "local")):
         """Consult Wikipedia, YouTube and own knowledge; every answer uses
         all three together. DDG web search backs up the Wikipedia leg."""
         if query in self._search_cache:
@@ -318,8 +318,8 @@ class LocalSearchAgent:
         parts = []
         if "wiki" in sources:
             parts.append(self._wiki_leg(query))
-        if "youtube" in sources:
-            parts.append(self._youtube_leg(query))
+        if "wikidata" in sources:
+            parts.append(self._wikidata_leg(query))
         if "local" in sources and text:
             try:
                 local = lookup(text)
@@ -376,16 +376,16 @@ class LocalSearchAgent:
             time.sleep(1)
         return ""
 
-    def _youtube_leg(self, query):
+    def _wikidata_leg(self, query):
         try:
-            videos = json.loads(youtube_search(query, max_results=2)).get(
+            entities = json.loads(wikidata_search(query, max_results=1)).get(
                 "results", [])
         except Exception:
             return ""
         parts = []
-        for video in videos[:2]:
-            text = (video.get("text") or "").strip()
-            title = (video.get("title") or "").strip()
+        for entity in entities[:1]:
+            text = (entity.get("text") or "").strip()
+            title = (entity.get("title") or "").strip()
             if text and title:
-                parts.append(f"YouTube video {title} - {text}")
+                parts.append(f"Wikidata facts about {title} - {text}")
         return " ".join(parts)

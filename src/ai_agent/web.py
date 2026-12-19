@@ -110,60 +110,114 @@ def web_search(query, max_results=5):
     return json.dumps({"results": results})
 
 
-def youtube_search(query, max_results=2):
-    """Search YouTube via its public web-client endpoint; returns titles
-    and description snippets as text sources."""
+WIKIDATA_PROPS = {
+    "P2044": "elevation above sea level",
+    "P2043": "length",
+    "P2049": "width",
+    "P1082": "population",
+    "P571": "founded",
+    "P582": "dissolved",
+    "P585": "point in time",
+    "P577": "publication date",
+    "P36": "capital",
+    "P17": "country",
+    "P569": "date of birth",
+    "P570": "date of death",
+    "P50": "author",
+    "P170": "creator",
+    "P57": "director",
+    "P112": "founded by",
+    "P127": "owned by",
+    "P159": "headquarters location",
+    "P169": "chief executive officer",
+    "P488": "chairperson",
+    "P137": "operator",
+    "P138": "named after",
+    "P279": "instance of",
+    "P31": "type of",
+}
+UNITS = {"Q11573": "metre", "Q828224": "kilometre", "Q11570": "kilogram"}
+
+
+def _wd_api(params):
+    url = "https://www.wikidata.org/w/api.php?" + urllib.parse.urlencode(
+        dict(params, format="json"))
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "Mozilla/5.0 (compatible; ai-agent/0.1)"})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return json.loads(response.read().decode("utf-8", "replace"))
+
+
+def wikidata_search(query, max_results=1):
+    """Structured facts from Wikidata: exact numbers for measurements,
+    dates, populations and similar attributes."""
     if not query or not query.strip():
         return json.dumps({"results": []})
-    body = json.dumps({
-        "context": {"client": {"clientName": "WEB",
-                               "clientVersion": "2.20240101.00.00",
-                               "hl": "en", "gl": "US"}},
-        "query": query,
-    }).encode("utf-8")
-    request = urllib.request.Request(
-        "https://www.youtube.com/youtubei/v1/search?prettyPrint=false",
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "User-Agent": "Mozilla/5.0 (compatible; ai-agent/0.1)",
-            "Accept-Language": "en",
-        },
-    )
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
-            data = json.loads(response.read().decode("utf-8", "replace"))
+        found = _wd_api({"action": "wbsearchentities", "search": query,
+                         "language": "en", "limit": 1}).get("search", [])
+        if not found:
+            return json.dumps({"results": []})
+        entity = found[0]
+        data = _wd_api({"action": "wbgetentities", "ids": entity["id"],
+                        "props": "claims", "languages": "en"})
+        claims = data.get("entities", {}).get(entity["id"], {}).get(
+            "claims", {})
     except Exception:
         return json.dumps({"results": []})
-    videos = []
-
-    def _walk(node):
-        if isinstance(node, dict):
-            if "videoRenderer" in node:
-                video = node["videoRenderer"]
-                title = "".join(run.get("text", "") for run in
-                                video.get("title", {}).get("runs", []))
-                snippet = "".join(run.get("text", "") for run in
-                                  video.get("descriptionSnippet", {})
-                                  .get("runs", []))
-                video_id = video.get("videoId", "")
-                if video_id:
-                    videos.append({
-                        "title": title,
-                        "url": "https://www.youtube.com/watch?v=" + video_id,
-                        "text": snippet,
-                    })
-                return
-            for value in node.values():
-                _walk(value)
-        elif isinstance(node, list):
-            for value in node:
-                _walk(value)
-
-    _walk(data.get("contents", {}))
-    if not videos:
+    facts = []
+    entity_refs = []
+    for prop_id, label in WIKIDATA_PROPS.items():
+        for snak in claims.get(prop_id, [])[:1]:
+            mainsnak = snak.get("mainsnak", {})
+            if mainsnak.get("snaktype") != "value":
+                continue
+            value = mainsnak.get("datavalue", {}).get("value")
+            rendered = _render_wikidata_value(value)
+            if rendered is None:
+                continue
+            if isinstance(rendered, tuple):
+                entity_refs.append(rendered[1])
+                rendered = rendered[0]
+            facts.append(f"{label}: {rendered}")
+    text = "; ".join(facts[:8])
+    if entity_refs:
+        try:
+            labels = _wd_api({"action": "wbgetentities",
+                              "ids": "|".join(entity_refs[:8]),
+                              "props": "labels", "languages": "en"})
+            for qid, ent in labels.get("entities", {}).items():
+                name = ent.get("labels", {}).get("en", {}).get("value")
+                if name:
+                    text = text.replace(f"(value {qid})", f"{name}")
+        except Exception:
+            pass
+    if not text:
         return json.dumps({"results": []})
-    return json.dumps({"results": videos[:max_results]})
+    return json.dumps({"results": [{
+        "title": entity.get("label", entity["id"]),
+        "url": "https://www.wikidata.org/wiki/" + entity["id"],
+        "text": text,
+    }][:max_results]})
+
+
+def _render_wikidata_value(value):
+    if isinstance(value, dict):
+        if "amount" in value:
+            amount = value["amount"].lstrip("+")
+            unit = value.get("unit", "").rsplit("/", 1)[-1]
+            unit_name = UNITS.get(unit)
+            return f"{amount} {unit_name}" if unit_name else amount
+        if "time" in value:
+            return value["time"][:5].lstrip("+")
+        if "id" in value:
+            return f"(value {value['id']})", value["id"]
+        if "text" in value:
+            return value["text"]
+        return None
+    if isinstance(value, str):
+        return value
+    return None
 
 
 BOILERPLATE_RE = re.compile(
