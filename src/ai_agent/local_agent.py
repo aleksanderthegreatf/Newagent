@@ -77,6 +77,22 @@ MEASURE_HINTS = {    "tall": ("height", "elevation", "tall", "high", "rises", "s
 }
 
 
+def _overlap(a, b):
+    wa = set(re.findall(r"[a-z']{3,}", a.lower()))
+    wb = set(re.findall(r"[a-z']{3,}", b.lower()))
+    if not wa or not wb:
+        return 0.0
+    return len(wa & wb) / min(len(wa), len(wb))
+
+
+def _dedupe(fragments):
+    kept = []
+    for f in fragments:
+        if all(_overlap(f, k) < 0.85 for k in kept):
+            kept.append(f)
+    return kept
+
+
 _CLAIM_RE = re.compile(r"\bclaim(ed|s)?\b|\balleged", re.IGNORECASE)
 SUBSENTENCE_RE = re.compile(
     r"([A-Z][A-Za-z'’\-, ]{5,80}?\b(?:is|was|are|were|has|have)\b"
@@ -132,6 +148,22 @@ class LocalSearchAgent:
             return self._format_arithmetic(arithmetic)
         return self._answer(text, arithmetic)
 
+    def _pick_sources(self, text):
+        """Adapt the search to the question: everything for news, weather
+        and sports; three sources for ordinary facts; own knowledge for
+        small talk, arithmetic and statements."""
+        if WEATHER_RE.search(text):
+            return ("wiki", "wikidata", "youtube", "weather", "sports",
+                    "local")
+        if SPORTS_RE.search(text):
+            return ("wiki", "youtube", "sports", "local")
+        if RECENT_RE.search(text):
+            return ("wiki", "wikidata", "youtube", "weather", "sports",
+                    "local")
+        if MEASURE_RE.search(text) or WHO_RE.match(text or ""):
+            return ("wiki", "wikidata", "local")
+        return ("wiki", "wikidata", "local")
+
     def _answer(self, text, arithmetic):
         draft = ""
         measure = MEASURE_RE.search(text)
@@ -139,11 +171,26 @@ class LocalSearchAgent:
         claim = (self._looks_like_claim(text)
                  and not self._looks_like_question(text))
         stat_nums = (re.findall(r"\d+(?:[.,]\d+)?", text) if claim else [])
+        if claim and not self._looks_like_question(text):
+            known = self._search(self._key_query(text), text=text,
+                                 sources=("local",))
+            if not known.startswith(NO_RESULTS) \
+                    and not self._is_echo(text, known):
+                known_answer = self._compose(known, arithmetic, text,
+                                             stat_nums=stat_nums)
+                if known_answer:
+                    return known_answer
         if self._looks_like_question(text) or claim:
             results = self._search(self._clean_query(text, arithmetic),
-                                   text=text)
+                                   text=text,
+                                   sources=self._pick_sources(text))
             if results.startswith(NO_RESULTS):
                 results = self._search(self._key_query(text), text=text)
+            if results.startswith(NO_RESULTS):
+                narrowed = self._key_query(self._key_query(text))
+                if narrowed != self._key_query(text):
+                    results = self._search(narrowed, text=text,
+                                           sources=self._pick_sources(text))
             if not results.startswith(NO_RESULTS):
                 web_answer = self._compose(results, arithmetic, text,
                                            require_number=bool(measure_word),
@@ -197,6 +244,32 @@ class LocalSearchAgent:
         return FALLBACK
 
     @staticmethod
+    def _condense(fragment, limit=140):
+        """Keep the core clause: cut at the first sentence boundary, else at
+        a comma, instead of pasting the fragment whole."""
+        text = re.sub(r"\([^)]*\)", "", fragment)
+        text = re.sub(r"\s+", " ", text).strip(" .,;:-")
+        period = [m.start() for m in re.finditer(r"[.!?;]\s", text)
+                  if m.start() >= 40]
+        if period:
+            text = text[:min(period)].rstrip(" .,;:-")
+        elif len(text) > limit:
+            comma = text.rfind(", ", 40, limit)
+            if comma > 40:
+                text = text[:comma]
+            else:
+                text = text[:limit].rsplit(" ", 1)[0].rstrip(",;:-")
+        return text
+
+    @staticmethod
+    def _source_of(fragment):
+        for tag in ("Weather - ", "Sports - ", "Latest on YouTube - ",
+                    "Wikidata facts about "):
+            if fragment.startswith(tag):
+                return tag.split(" - ")[0]
+        return "text"
+
+    @staticmethod
     def _looks_like_claim(text):
         words = text.split()
         return len(words) >= 8 and text.rstrip().endswith(".")
@@ -230,11 +303,11 @@ class LocalSearchAgent:
     def _compose(self, facts, arithmetic, query="", require_number=False,
                  measure_word=None, stat_nums=()):
         facts = re.sub(r"[^\S\n]+", " ", facts)
-        fragments = [f for f in
+        fragments = _dedupe([f for f in
                      [_refine(f)
                       for part in facts.splitlines()
                       for f in split_sentences(part)]
-                     if not f.rstrip().endswith("?")]
+                     if not f.rstrip().endswith("?")])
         wanted = keywords(query) if query else set()
         hints = MEASURE_HINTS.get(measure_word or "", ())
         who_query = bool(WHO_RE.match(query or ""))
@@ -273,6 +346,13 @@ class LocalSearchAgent:
                     fi[1]))
                 explanatory = [f for f, _ in indexed]
         chosen = explanatory[:2] if explanatory else fragments[:2]
+        if chosen:
+            first_source = self._source_of(chosen[0])
+            for f in explanatory:
+                if (self._source_of(f) != first_source and len(f) >= 60
+                        and _overlap(f, chosen[0]) < 0.5):
+                    chosen = [chosen[0], f]
+                    break
         recent = bool(RECENT_RE.search(query or ""))
         youtube_frags = [f for f in fragments
                          if f.startswith("Latest on YouTube")]
@@ -330,6 +410,7 @@ class LocalSearchAgent:
                 [f for f in fragments if _has_stat(f)][:2]
             if not chosen:
                 return ""
+        chosen = [self._condense(f) for f in chosen]
         trimmed = " ".join(chosen)[:420].strip()
         if arithmetic:
             trimmed = f"{trimmed} {self._format_arithmetic(arithmetic)}".strip()
