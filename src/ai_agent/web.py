@@ -44,6 +44,42 @@ def _fetch(url, timeout=30):
         raise WebError(f"request to {url} failed: {exc}") from exc
 
 
+def wiki_search(query, max_results=3):
+    """Wikipedia search API fallback, reliable where DDG blocks datacenters."""
+    if not query or not query.strip():
+        return json.dumps({"results": []})
+    api = ("https://en.wikipedia.org/w/api.php?action=opensearch"
+           "&format=json&limit={}&search={}").format(
+        max_results, urllib.parse.quote(query))
+    try:
+        data = json.loads(_fetch(api, timeout=15))
+        titles, urls = data[1], data[3]
+    except Exception:
+        return json.dumps({"results": []})
+    results = [{"title": title, "url": url} for title, url in zip(titles, urls)
+               if url.startswith(("http://", "https://"))]
+    return json.dumps({"results": results[:max_results]})
+
+
+def wiki_text_search(query, max_results=3):
+    """Full-text Wikipedia search - matches claims phrased as sentences."""
+    if not query or not query.strip():
+        return json.dumps({"results": []})
+    api = ("https://en.wikipedia.org/w/api.php?action=query&format=json"
+           "&list=search&srlimit={}&srsearch={}").format(
+        max_results, urllib.parse.quote(query))
+    try:
+        data = json.loads(_fetch(api, timeout=15))
+        hits = data.get("query", {}).get("search", [])
+    except Exception:
+        return json.dumps({"results": []})
+    results = [{"title": hit["title"],
+                "url": "https://en.wikipedia.org/wiki/" + urllib.parse.quote(
+                    hit["title"].replace(" ", "_"))}
+               for hit in hits]
+    return json.dumps({"results": results[:max_results]})
+
+
 def web_search(query, max_results=5):
     if not query or not query.strip():
         return json.dumps({"error": "empty query"})
@@ -70,7 +106,7 @@ def web_search(query, max_results=5):
             {"title": title, "url": url})
     results = (primary + fallback)[:max_results]
     if not results:
-        return json.dumps({"results": [], "note": "no results parsed"})
+        return wiki_search(query, max_results)
     return json.dumps({"results": results})
 
 
@@ -90,12 +126,32 @@ BOILERPLATE_RE = re.compile(
 SEE_ALSO_RE = re.compile(r"\bsee\b [A-Z][\w ]+\.\s*$")
 
 
+def split_sentences(text):
+    """Sentence split that never breaks inside decimal numbers."""
+    protected = re.sub(r"(\d)\.(\d)",
+                       lambda m: m.group(1) + "\x00" + m.group(2), text)
+    return [p.replace("\x00", ".")
+            for p in re.split(r"(?<=[.!?])\s+", protected)]
+
+
 def _too_numeric(fragment):
     tokens = fragment.split()
     if not tokens:
         return True
     numeric = sum(1 for t in tokens if any(c.isdigit() for c in t))
-    return numeric / len(tokens) > 0.15
+    return numeric / len(tokens) > 0.25
+
+
+def _too_foreign(fragment):
+    letters = [c for c in fragment if c.isalpha()]
+    if not letters:
+        return False
+    non_ascii = sum(1 for c in letters if ord(c) > 127)
+    return non_ascii / len(letters) > 0.15
+
+
+def _is_infobox_noise(fragment):
+    return "：" in fragment or re.match(r"^\d+：", fragment) is not None
 
 
 def _clean_page_text(chunks):
@@ -105,10 +161,11 @@ def _clean_page_text(chunks):
     text = text.replace("ⓘ", " ")
     text = re.sub(r"\s+", " ", text).strip()
     kept = []
-    for fragment in re.split(r"(?<=[.!?])\s+", text):
+    for fragment in split_sentences(text):
         fragment = fragment.strip()
         if (len(fragment) < 25 or BOILERPLATE_RE.search(fragment)
-                or SEE_ALSO_RE.search(fragment) or _too_numeric(fragment)):
+                or SEE_ALSO_RE.search(fragment) or _too_numeric(fragment)
+                or _too_foreign(fragment) or _is_infobox_noise(fragment)):
             continue
         kept.append(fragment)
     return " ".join(kept) if kept else text

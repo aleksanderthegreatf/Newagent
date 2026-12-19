@@ -4,8 +4,9 @@ import re
 import numpy as np
 
 from .calculator import evaluate, normalize
-from .knowledge import coherent, keywords, lookup
-from .web import fetch_url, web_search
+from .knowledge import STOPWORDS, coherent, keywords, lookup
+from .web import (fetch_url, split_sentences, web_search, wiki_search,
+                  wiki_text_search)
 
 INSTRUCTION = (
     "You are a helpful assistant. To look something up on the internet, "
@@ -47,11 +48,33 @@ NO_RESULTS = ("search failed", "no results found")
 RECENT_RE = re.compile(
     r"\b(latest|recent|today|tonight|now|current|news|weather|score|won|"
     r"winner|record|2025|2026)\b", re.IGNORECASE)
+MEASURE_RE = re.compile(
+    r"\bhow\s+(tall|high|long|deep|far|wide|big|large|heavy|much|many|old|"
+    r"fast|hot|cold)\b", re.IGNORECASE)
+MEASURE_HINTS = {
+    "tall": ("height", "elevation", "tall", "high", "rises", "sea level",
+             "metres", "meters", "feet"),
+    "high": ("height", "elevation", "high", "rises", "sea level",
+             "metres", "meters", "feet"),
+    "long": ("length", "long", "extends", "kilometres", "kilometers",
+             "miles"),
+    "deep": ("depth", "deep", "below", "metres", "meters"),
+    "far": ("distance", "away", "kilometres", "kilometers", "miles"),
+    "wide": ("width", "wide", "kilometres", "kilometers"),
+    "big": ("area", "square", "kilometres", "kilometers"),
+    "large": ("area", "square", "kilometres", "kilometers"),
+    "heavy": ("weight", "weighs", "tonnes", "kilograms"),
+    "old": ("years old", "aged", "founded", "bc", "bce"),
+    "fast": ("speed", "mph", "per hour"),
+    "hot": ("temperature",),
+    "cold": ("temperature",),
+    "much": (), "many": (),
+}
 
 
 SUBSENTENCE_RE = re.compile(
     r"([A-Z][A-Za-z'’\-, ]{5,80}?\b(?:is|was|are|were|has|have)\b"
-    r"[^.!?]{20,600}?[.!?])")
+    r"[^!?]{20,600}?(?<!\d)[.!?])")
 PRONOUN_START_RE = re.compile(
     r"\b(The|A|An|It|They|This|These|Those|He|She|There)\s+")
 
@@ -62,6 +85,10 @@ def _digit_ratio(fragment):
         return 1.0
     numeric = sum(1 for t in tokens if any(c.isdigit() for c in t))
     return numeric / len(tokens)
+
+
+def _has_number(text):
+    return any(ch.isdigit() for ch in text)
 
 
 def _refine(fragment):
@@ -100,19 +127,44 @@ class LocalSearchAgent:
 
     def _answer(self, text, arithmetic):
         draft = ""
-        if self._looks_like_question(text) or self._looks_like_claim(text):
-            results = self._search(self._clean_query(text, arithmetic))
+        measure = MEASURE_RE.search(text)
+        measure_word = measure.group(1).lower() if measure else ""
+        claim = (self._looks_like_claim(text)
+                 and not self._looks_like_question(text))
+        stat_nums = (re.findall(r"\d+(?:[.,]\d+)?", text) if claim else [])
+        if self._looks_like_question(text) or claim:
+            prefer_wiki = self._looks_like_question(text)
+            results = self._search(self._clean_query(text, arithmetic),
+                                   prefer_wiki=prefer_wiki)
+            if results.startswith(NO_RESULTS):
+                results = self._search(self._key_query(text),
+                                       prefer_wiki=prefer_wiki)
             if not results.startswith(NO_RESULTS):
-                return self._compose(results, arithmetic, text)
+                web_answer = self._compose(results, arithmetic, text,
+                                           require_number=bool(measure_word),
+                                           measure_word=measure_word,
+                                           stat_nums=stat_nums)
+                if web_answer:
+                    return web_answer
+            local = "" if RECENT_RE.search(text) else lookup(text)
+            if local and not self._is_echo(text, local):
+                local_answer = self._compose(local, arithmetic, text,
+                                             require_number=bool(measure_word),
+                                             measure_word=measure_word,
+                                             stat_nums=stat_nums)
+                if local_answer:
+                    return local_answer
         else:
             draft = self._generate(INSTRUCTION + f"\nUser: {text}\nAssistant:")
             marker = SEARCH_RE.search(draft)
             if marker:
                 results = self._search(marker.group(1).strip())
+                if results.startswith(NO_RESULTS):
+                    results = self._search(self._key_query(marker.group(1)))
                 if not results.startswith(NO_RESULTS):
                     return self._compose(results, arithmetic,
                                          marker.group(1))
-        if not RECENT_RE.search(text):
+        if not measure and not RECENT_RE.search(text):
             local = lookup(text)
             if local and not self._is_echo(text, local):
                 return self._compose(local, arithmetic, text)
@@ -151,19 +203,49 @@ class LocalSearchAgent:
         query = " ".join(query.split())
         return query or text
 
-    def _compose(self, facts, arithmetic, query=""):
+    @staticmethod
+    def _key_query(text):
+        words = [w for w in re.findall(r"[a-z']{3,}", normalize(text).lower())
+                 if w not in STOPWORDS]
+        return " ".join(words[:6]) or text
+
+    def _compose(self, facts, arithmetic, query="", require_number=False,
+                 measure_word=None, stat_nums=()):
         facts = " ".join(facts.split())
-        fragments = [_refine(f) for f in re.split(r"(?<=[.!?])\s+", facts)]
+        fragments = [_refine(f) for f in split_sentences(facts)]
         wanted = keywords(query) if query else set()
+        hints = MEASURE_HINTS.get(measure_word or "", ())
         explanatory = [f for f in fragments
                        if len(f.split()) >= 6
                        and re.search(r"\b(is|was|are|were|has|have)\b", f)
                        and ":" not in f]
         if wanted:
-            explanatory.sort(key=lambda f: (
-                -sum(1 for w in wanted if w in f.lower()),
-                _digit_ratio(f)))
+            if require_number:
+                explanatory.sort(key=lambda f: (
+                    -sum(1 for h in hints
+                         if re.search(r"\b" + re.escape(h) + r"\b",
+                                      f.lower())),
+                    -sum(1 for w in wanted if w in f.lower()),
+                    -_digit_ratio(f)))
+            else:
+                explanatory.sort(key=lambda f: (
+                    -sum(1 for w in wanted if w in f.lower()),
+                    _digit_ratio(f)))
         chosen = explanatory[:2] if explanatory else fragments[:2]
+        if require_number:
+            chosen = ([f for f in chosen if _has_number(f)]
+                      or [f for f in fragments if _has_number(f)][:2])
+            if not chosen:
+                return ""
+        if stat_nums:
+            def _has_stat(f):
+                return any(re.search(
+                    r"(?<![\d.,])" + re.escape(num) + r"(?![\d.,])", f)
+                    for num in stat_nums)
+            chosen = [f for f in chosen if _has_stat(f)] or \
+                [f for f in fragments if _has_stat(f)][:2]
+            if not chosen:
+                return ""
         trimmed = " ".join(chosen)[:420].strip()
         if arithmetic:
             trimmed = f"{trimmed} {self._format_arithmetic(arithmetic)}".strip()
@@ -199,21 +281,39 @@ class LocalSearchAgent:
                         n_chars=self.max_chars, temperature=0.7, top_k=10,
                         rng=self.rng)
 
-    def _search(self, query):
+    def _search(self, query, prefer_wiki=True):
         if query in self._search_cache:
             return self._search_cache[query]
         try:
             out = json.loads(web_search(query, max_results=3))
             items = out.get("results", [])
+            if not prefer_wiki:
+                wiki_text = json.loads(
+                    wiki_text_search(query, max_results=1)).get(
+                    "results", [])
+                items = wiki_text + items
             if not items:
-                result = "no results found."
-            else:
-                preferred = [it for it in items
-                             if "wikipedia.org" in it.get("url", "")]
-                first = preferred[0] if preferred else items[0]
-                page = json.loads(fetch_url(first["url"], 4000))
+                items = json.loads(
+                    wiki_search(query, max_results=3)).get("results", [])
+            preferred = [it for it in items
+                         if "wikipedia.org" in it.get("url", "")]
+            if not preferred and prefer_wiki:
+                wiki = json.loads(
+                    wiki_search(query, max_results=1)).get("results", [])
+                if wiki:
+                    items = wiki + items
+                    preferred = wiki
+            first = preferred[0] if preferred else items[0]
+            if prefer_wiki:
+                page = json.loads(fetch_url(first["url"], 12000))
                 title = first["title"]
                 result = f"{title}: {page.get('text', '')}"
+            else:
+                parts = []
+                for item in (preferred or items)[:2]:
+                    page = json.loads(fetch_url(item["url"], 8000))
+                    parts.append(f"{item['title']}: {page.get('text', '')}")
+                result = " ".join(parts)
         except Exception as exc:
             result = f"search failed: {exc}"
         self._search_cache[query] = result

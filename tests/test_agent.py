@@ -174,6 +174,27 @@ class WebToolsTest(unittest.TestCase):
         from ai_agent.web import web_search
         self.assertIn("error", json.loads(web_search("  ")))
 
+    def test_web_search_falls_back_to_wikipedia_when_ddg_empty(self):
+        from ai_agent.web import web_search
+        with patch("ai_agent.web.urllib.request.urlopen",
+                   self._fake_urlopen("<html><body>no links</body></html>")):
+            with patch("ai_agent.web.wiki_search",
+                       return_value=json.dumps({"results": [
+                           {"title": "Everest",
+                            "url": "https://en.wikipedia.org/wiki/Everest"}]})):
+                out = json.loads(web_search("tallest mountain"))
+        self.assertEqual(out["results"][0]["title"], "Everest")
+
+    def test_wiki_search_parses_opensearch(self):
+        from ai_agent.web import wiki_search
+        api_page = ('["mount", ["Mount Everest"], ["", ""], '
+                    '["https://en.wikipedia.org/wiki/Mount_Everest"]]')
+        with patch("ai_agent.web.urllib.request.urlopen",
+                   self._fake_urlopen(api_page)):
+            out = json.loads(wiki_search("mount"))
+        self.assertEqual(out["results"][0]["url"],
+                         "https://en.wikipedia.org/wiki/Mount_Everest")
+
     def test_fetch_url_extracts_text(self):
         from ai_agent.web import fetch_url
         page = "<html><body><h1>Hi</h1><script>bad()</script><p>Hello world</p></body></html>"

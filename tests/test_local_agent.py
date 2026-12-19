@@ -141,6 +141,8 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
                    return_value=json.dumps({"results": [
                        {"title": "Women in science",
                         "url": "https://x.test/w"}]})), \
+             patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.fetch_url",
                    return_value=json.dumps(
                        {"text": "South Asia had the smallest share of women "
@@ -167,6 +169,52 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
              patch("ai_agent.local_agent.lookup", return_value=""):
             out = agent.run("tell me a fact about the sun")
         self.assertEqual(out, "The sun rises in the east.")
+
+    def test_measure_question_returns_numeric_web_answer(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch_web(), \
+             patch("ai_agent.local_agent.fetch_url",
+                   return_value=json.dumps(
+                       {"text": "Denali has an elevation of 6,190 metres "
+                                "above sea level.", "url": "u"})):
+            out = agent.run("how tall is the tallest mountain")
+        self.assertIn("6,190", out)
+
+    def test_measure_question_rejects_numberless_answers(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch_web(), \
+             patch("ai_agent.local_agent.fetch_url",
+                   return_value=json.dumps(
+                       {"text": "Grossglockner is the tallest mountain in "
+                                "Austria.", "url": "u"})), \
+             patch("ai_agent.local_agent.lookup",
+                   return_value="The tallest mountain in Afghanistan is "
+                                "Mount Nowshak."):
+            out = agent.run("how tall is the tallest mountain")
+        self.assertNotIn("Grossglockner", out)
+        self.assertNotIn("Nowshak", out)
+        self.assertIn("don't have a reliable answer", out)
+
+    def test_search_retries_with_keyword_query_before_local(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        calls = []
+
+        def flaky_search(query, max_results=5):
+            calls.append(query)
+            if len(calls) == 1:
+                return json.dumps({"results": []})
+            return json.dumps({"results": [
+                {"title": "Everest", "url": "https://x.test/e"}]})
+
+        with patch("ai_agent.local_agent.web_search",
+                   side_effect=flaky_search), \
+             patch("ai_agent.local_agent.fetch_url",
+                   return_value=json.dumps(
+                       {"text": "Mount Everest is 8,849 metres tall.",
+                        "url": "u"})):
+            out = agent.run("how tall is mount everest?")
+        self.assertEqual(len(calls), 2)
+        self.assertIn("8,849", out)
 
 
 if __name__ == "__main__":
