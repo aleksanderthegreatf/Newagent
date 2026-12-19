@@ -262,11 +262,13 @@ class Transformer:
             for i in range(info["parts"]))
 
     @classmethod
-    def load(cls, path):
+    def load(cls, path, context=None):
         payload = cls._read_parts(path)
         data = np.load(io.BytesIO(payload), allow_pickle=False)
         meta = json.loads(str(data["meta_json"]))
         config = Config.from_dict(meta["config"])
+        if context:
+            config.context = context
         model = cls(config)
         for key in model.params:
             model.params[key] = data[key]

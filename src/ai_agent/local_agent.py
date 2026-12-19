@@ -1,3 +1,4 @@
+import html
 import json
 import re
 import time
@@ -7,7 +8,7 @@ import numpy as np
 from .calculator import evaluate, normalize
 from .knowledge import STOPWORDS, coherent, keywords, lookup
 from .web import (fetch_url, split_sentences, web_search, wiki_search,
-                  wiki_text_search, wikidata_search)
+                  wiki_text_search, wikidata_search, youtube_search)
 
 INSTRUCTION = (
     "You are a helpful assistant. To look something up on the internet, "
@@ -27,7 +28,7 @@ ARITH_FILLER = frozenset(
     "what is are calculate compute how much equals equal please the of a an "
     "does do answer solve result".split())
 GREETING_RE = re.compile(
-    r"^(hi|hello|hey|yo|good (morning|afternoon|evening))[\s!,.?]*$",
+    r"^(hi|hello|hey|yo|good (morning|afternoon|evening))( there)?[\s!,.?]*$",
     re.IGNORECASE)
 GREETING = ("Hi! I'm a small local AI. Ask me a question and I will answer "
             "from what I know or search the web.")
@@ -75,6 +76,7 @@ MEASURE_HINTS = {    "tall": ("height", "elevation", "tall", "high", "rises", "s
 }
 
 
+_CLAIM_RE = re.compile(r"\bclaim(ed|s)?\b|\balleged", re.IGNORECASE)
 SUBSENTENCE_RE = re.compile(
     r"([A-Z][A-Za-z'’\-, ]{5,80}?\b(?:is|was|are|were|has|have)\b"
     r"[^!?]{20,600}?(?<!\d)[.!?])")
@@ -96,6 +98,7 @@ def _has_number(text):
 
 def _refine(fragment):
     """Pull the clean sentence out of a fragment polluted by infobox text."""
+    fragment = html.unescape(fragment)
     match = SUBSENTENCE_RE.search(fragment)
     if not match:
         return fragment
@@ -109,7 +112,7 @@ def _refine(fragment):
 
 
 class LocalSearchAgent:
-    def __init__(self, model, tokenizer, max_rounds=2, max_chars=64):
+    def __init__(self, model, tokenizer, max_rounds=2, max_chars=100):
         self.model = model
         self.tokenizer = tokenizer
         self.max_rounds = max_rounds
@@ -180,13 +183,16 @@ class LocalSearchAgent:
                     and not self._is_echo(text, local):
                 return self._compose(local, arithmetic, text)
         body = ""
-        if draft:
+        if draft and not RECENT_RE.search(text):
             cleaned = SEARCH_RE.sub("", self._clean(draft)).strip()
             if coherent(cleaned):
                 body = cleaned
         parts = [p for p in (body, self._format_arithmetic(arithmetic)) if p]
         if parts:
             return " ".join(parts)
+        if RECENT_RE.search(text):
+            return ("I couldn't find fresh web results for that just now. "
+                    "Try again in a moment or rephrase it.")
         return FALLBACK
 
     @staticmethod
@@ -222,12 +228,15 @@ class LocalSearchAgent:
 
     def _compose(self, facts, arithmetic, query="", require_number=False,
                  measure_word=None, stat_nums=()):
-        facts = " ".join(facts.split())
+        facts = re.sub(r"[^\S\n]+", " ", facts)
         fragments = [f for f in
-                     [_refine(f) for f in split_sentences(facts)]
+                     [_refine(f)
+                      for part in facts.splitlines()
+                      for f in split_sentences(part)]
                      if not f.rstrip().endswith("?")]
         wanted = keywords(query) if query else set()
         hints = MEASURE_HINTS.get(measure_word or "", ())
+        who_query = bool(WHO_RE.match(query or ""))
         explanatory = [f for f in fragments
                        if len(f.split()) >= 6
                        and re.search(r"\b(is|was|are|were|has|have)\b", f)
@@ -239,11 +248,11 @@ class LocalSearchAgent:
                                         f.lower()))
             if require_number:
                 explanatory.sort(key=lambda f: (
+                    -(0 if _CLAIM_RE.search(f.lower()) else 1),
                     -_hits(f, hints),
                     -_hits(f, wanted),
                     -_digit_ratio(f)))
             else:
-                who_query = bool(WHO_RE.match(query or ""))
                 proper = []
                 if who_query and query:
                     words = query.split()
@@ -257,10 +266,47 @@ class LocalSearchAgent:
                 indexed = [(f, i) for i, f in enumerate(explanatory)]
                 indexed.sort(key=lambda fi: (
                     -(_hits(fi[0], wanted)
-                      + (1 if _who_boost(fi[0]) else 0)),
+                      + (1 if _who_boost(fi[0]) else 0)
+                      + (2 if who_query and "current" in fi[0].lower()
+                         else 0)),
                     fi[1]))
                 explanatory = [f for f, _ in indexed]
         chosen = explanatory[:2] if explanatory else fragments[:2]
+        recent = bool(RECENT_RE.search(query or ""))
+        youtube_frags = [f for f in fragments
+                         if f.startswith("Latest on YouTube")]
+        wikidata_frags = [f for f in fragments
+                          if f.startswith("Wikidata facts about ")]
+        if recent and youtube_frags:
+            pool = explanatory + youtube_frags
+            pool.sort(key=lambda f: (
+                -sum(1 for w in wanted
+                     if re.search(r"\b" + re.escape(w) + r"\b", f.lower()))
+                - (3 if f.startswith("Latest on YouTube") else 0)))
+            chosen = pool[:2]
+        elif not recent and youtube_frags:
+            chosen = [f for f in chosen if not f.startswith("Latest on YouTube")]
+            if not chosen:
+                chosen = [f for f in fragments
+                          if not f.startswith("Latest on YouTube")][:2]
+        if (wanted and not recent and wikidata_frags
+                and (require_number or who_query)):
+            pool = explanatory + wikidata_frags
+            pool.sort(key=lambda f: (
+                -_hits(f, hints or wanted)
+                - (2 if who_query and "current" in f.lower() else 0)
+                - (0 if _CLAIM_RE.search(f.lower()) else 3),
+                -_hits(f, wanted),
+                -(2 if require_number else 1)
+                if f.startswith("Wikidata facts about ") else 0,
+                -_digit_ratio(f)))
+            chosen = pool[:2]
+        chosen = [re.sub(r"^Wikidata facts about [^-]+ - ", "", f)
+                  for f in chosen]
+        chosen = [f for f in chosen
+                  if "<script" not in f.lower() and "alert(" not in f.lower()]
+        if not chosen:
+            return ""
         if require_number:
             chosen = ([f for f in chosen if _has_number(f)]
                       or [f for f in fragments if _has_number(f)][:2])
@@ -310,16 +356,25 @@ class LocalSearchAgent:
                         n_chars=self.max_chars, temperature=0.7, top_k=10,
                         rng=self.rng)
 
-    def _search(self, query, text="", sources=("wiki", "wikidata", "local")):
+    def _search(self, query, text="", sources=("wiki", "wikidata", "youtube", "local")):
         """Consult Wikipedia, YouTube and own knowledge; every answer uses
         all three together. DDG web search backs up the Wikipedia leg."""
         if query in self._search_cache:
             return self._search_cache[query]
         parts = []
+        wiki_part = ""
         if "wiki" in sources:
-            parts.append(self._wiki_leg(query))
+            wiki_part = self._wiki_leg(query)
+            parts.append(wiki_part)
         if "wikidata" in sources:
-            parts.append(self._wikidata_leg(query))
+            part = self._wikidata_leg(query)
+            if not part and wiki_part:
+                entity = self._subject_entity(wiki_part)
+                if entity and entity.lower() not in query.lower():
+                    part = self._wikidata_leg(entity)
+            parts.append(part)
+        if "youtube" in sources:
+            parts.append(self._youtube_leg(query))
         if "local" in sources and text:
             try:
                 local = lookup(text)
@@ -327,11 +382,21 @@ class LocalSearchAgent:
                 local = ""
             if local and not self._is_echo(text, local):
                 parts.append(local)
-        result = " ".join(p for p in parts if p.strip())
+        result = "\n".join(p for p in parts if p.strip())
         if not result:
             result = NO_RESULTS[0] + "."
         self._search_cache[query] = result
         return result
+
+    @staticmethod
+    def _subject_entity(wiki_part):
+        text = " ".join(wiki_part.split())[:400]
+        text = re.sub(r"^[^-]+ - ", "", text)
+        stop = {"The", "This", "There", "These", "Those", "It", "A", "An"}
+        for cand in re.findall(r"\b(?:[A-Z][a-z]+ ){1,2}[A-Z][a-z]+\b", text):
+            if cand.split()[0] not in stop:
+                return cand
+        return ""
 
     def _wiki_leg(self, query):
         hits = []
@@ -376,11 +441,33 @@ class LocalSearchAgent:
             time.sleep(1)
         return ""
 
-    def _wikidata_leg(self, query):
+    def _youtube_leg(self, query):
         try:
-            entities = json.loads(wikidata_search(query, max_results=1)).get(
+            videos = json.loads(youtube_search(query, max_results=2)).get(
                 "results", [])
         except Exception:
+            return ""
+        parts = []
+        for video in videos[:2]:
+            text = (video.get("text") or "").strip()
+            title = (video.get("title") or "").strip()
+            if text and title:
+                parts.append(f"Latest on YouTube - {title}: {text}")
+            elif title:
+                parts.append(f"Latest on YouTube - {title}")
+        return " ".join(parts)
+
+    def _wikidata_leg(self, query):
+        for attempt in (query, self._key_query(query)):
+            try:
+                entities = json.loads(
+                    wikidata_search(attempt, max_results=1)).get(
+                    "results", [])
+            except Exception:
+                entities = []
+            if entities:
+                break
+        else:
             return ""
         parts = []
         for entity in entities[:1]:

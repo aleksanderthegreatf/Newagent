@@ -12,7 +12,7 @@ def _load_model():
     ]
     for path in candidates:
         if (path.parent / (path.name + ".json")).is_file():
-            return Transformer.load(str(path))
+            return Transformer.load(str(path), context=8000)
     sys.exit("No trained model found in checkpoints/. Run training first.")
 
 

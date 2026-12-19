@@ -66,6 +66,15 @@ class PositionalEmbeddingTest(unittest.TestCase):
         self.assertFalse(model.config.use_pos)
         self.assertNotIn("pos", model.params)
 
+    def test_load_context_override(self):
+        import os
+        if not os.path.exists("checkpoints/model_v2.json"):
+            self.skipTest("checkpoint not present")
+        model, _ = Transformer.load("checkpoints/model_v2", context=8000)
+        self.assertEqual(model.config.context, 8000)
+        plain, _ = Transformer.load("checkpoints/model_v2")
+        self.assertEqual(plain.config.context, 512)
+
 
 if __name__ == "__main__":
     unittest.main()

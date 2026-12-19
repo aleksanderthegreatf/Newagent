@@ -36,6 +36,9 @@ def patch_web(results=None, error=None):
     stack.enter_context(patch(
         "ai_agent.local_agent.wikidata_search",
         return_value=json.dumps({"results": []})))
+    stack.enter_context(patch(
+        "ai_agent.local_agent.youtube_search",
+        return_value=json.dumps({"results": []})))
     return stack
 
 
@@ -65,6 +68,8 @@ class LocalSearchAgentTest(unittest.TestCase):
                    return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.wikidata_search",
                    return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.lookup", return_value=""), \
              patch_web(), \
              patch("ai_agent.local_agent.fetch_url",
@@ -76,6 +81,8 @@ class LocalSearchAgentTest(unittest.TestCase):
     def test_question_searches_web_and_returns_facts(self):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
         with patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
                    return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.wikidata_search",
                    return_value=json.dumps({"results": []})), \
@@ -108,6 +115,8 @@ class LocalSearchAgentTest(unittest.TestCase):
     def test_mixed_question_and_arithmetic(self):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
         with patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
                    return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.wikidata_search",
                    return_value=json.dumps({"results": []})), \
@@ -143,6 +152,10 @@ class LocalSearchAgentTest(unittest.TestCase):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
         self.assertIn("Hi!", agent.run("hello"))
 
+    def test_reply_cap_is_100_chars(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        self.assertEqual(agent.max_chars, 100)
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -169,6 +182,8 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
              patch("ai_agent.local_agent.wiki_text_search",
                    return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.wikidata_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
                    return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.fetch_url",
                    return_value=json.dumps(
@@ -201,6 +216,8 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
         with patch("ai_agent.local_agent.wiki_text_search",
                    return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.wikidata_search",
                    return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.lookup", return_value=""), \
@@ -215,6 +232,8 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
     def test_measure_question_rejects_numberless_answers(self):
         agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
         with patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
                    return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.wikidata_search",
                    return_value=json.dumps({"results": []})), \
@@ -248,6 +267,8 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
                    return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.wikidata_search",
                    return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.lookup", return_value=""), \
              patch("ai_agent.local_agent.web_search",
                    side_effect=flaky_search), \
@@ -267,12 +288,51 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
                    side_effect=RuntimeError("down")), \
              patch("ai_agent.local_agent.wikidata_search",
                    return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": []})), \
              patch("ai_agent.local_agent.lookup",
                    return_value="There are eight planets in our Solar "
                                 "System. It formed 4.6 billion years ago."):
             out = agent.run("What is the Solar System?")
         self.assertNotIn("Wikidata", out)
         self.assertIn("Solar System", out)
+
+    def test_recent_question_prefers_youtube_titles(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.web_search",
+                   side_effect=RuntimeError("down")), \
+             patch("ai_agent.local_agent.wikidata_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": [
+                       {"title": "Mars mission latest update 2026",
+                        "url": "https://youtube.test/v", "text": ""}]})), \
+             patch("ai_agent.local_agent.lookup", return_value=""):
+            out = agent.run("What is the latest news about the Mars mission?")
+        self.assertIn("Latest on YouTube", out)
+
+    def test_non_recent_question_prefers_facts_over_youtube_titles(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": [
+                       {"title": "Solar System 101 | National Geographic",
+                        "url": "https://youtube.test/v", "text": ""}]})), \
+             patch("ai_agent.local_agent.web_search",
+                   return_value=json.dumps({"results": [
+                       {"title": "Solar System",
+                        "url": "https://en.wikipedia.test/wiki/Solar"}]})), \
+             patch("ai_agent.local_agent.fetch_url",
+                   return_value=json.dumps(
+                       {"text": "The Solar System is the Sun and everything "
+                                "that orbits around it.", "url": "u"})), \
+             patch("ai_agent.local_agent.lookup", return_value=""):
+            out = agent.run("What is the Solar System?")
+        self.assertNotIn("Latest on YouTube", out)
+        self.assertIn("orbits", out)
 
 
 if __name__ == "__main__":
