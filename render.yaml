@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: from-scratch-ai-agent
+    runtime: python
+    plan: free
+    buildCommand: pip install -e . && pip install gradio
+    startCommand: python -c "import os, sys; sys.path.insert(0, '.'); from huggingface.app import demo; demo.launch(server_name='0.0.0.0', server_port=int(os.environ.get('PORT', 10000)))"
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
