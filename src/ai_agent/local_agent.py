@@ -1,5 +1,6 @@
 import json
 import re
+import time
 
 import numpy as np
 
@@ -315,29 +316,39 @@ class LocalSearchAgent:
         return result
 
     def _wiki_leg(self, query):
+        hits = []
+        for _ in range(2):
+            try:
+                hits = json.loads(wiki_text_search(query, max_results=1)).get(
+                    "results", [])
+            except Exception:
+                hits = []
+            if hits:
+                break
+            time.sleep(1)
         try:
-            hits = json.loads(wiki_text_search(query, max_results=1)).get(
-                "results", [])
             if hits:
                 page = json.loads(fetch_url(hits[0]["url"], 12000))
                 return f"{hits[0]['title']}: {page.get('text', '')}"
         except Exception:
             pass
-        try:
-            out = json.loads(web_search(query, max_results=3))
-            items = out.get("results", [])
-            if not items:
-                items = json.loads(
-                    wiki_search(query, max_results=3)).get("results", [])
-            if not items:
-                return ""
-            preferred = [it for it in items
-                         if "wikipedia.org" in it.get("url", "")]
-            first = preferred[0] if preferred else items[0]
-            page = json.loads(fetch_url(first["url"], 12000))
-            return f"{first['title']}: {page.get('text', '')}"
-        except Exception:
-            return ""
+        for _ in range(2):
+            try:
+                out = json.loads(web_search(query, max_results=3))
+                items = out.get("results", [])
+                if not items:
+                    items = json.loads(
+                        wiki_search(query, max_results=3)).get("results", [])
+                if items:
+                    preferred = [it for it in items
+                                 if "wikipedia.org" in it.get("url", "")]
+                    first = preferred[0] if preferred else items[0]
+                    page = json.loads(fetch_url(first["url"], 12000))
+                    return f"{first['title']}: {page.get('text', '')}"
+            except Exception:
+                pass
+            time.sleep(1)
+        return ""
 
     def _youtube_leg(self, query):
         try:
@@ -349,8 +360,6 @@ class LocalSearchAgent:
         for video in videos[:2]:
             text = (video.get("text") or "").strip()
             title = (video.get("title") or "").strip()
-            if text:
+            if text and title:
                 parts.append(f"YouTube - {title}: {text}")
-            elif title:
-                parts.append(f"YouTube has a video titled {title}.")
         return " ".join(parts)

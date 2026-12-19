@@ -259,6 +259,23 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertIn("8,849", out)
 
+    def test_youtube_title_only_never_answers_when_local_knows(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with patch("ai_agent.local_agent.wiki_text_search",
+                   return_value=json.dumps({"results": []})), \
+             patch("ai_agent.local_agent.web_search",
+                   side_effect=RuntimeError("down")), \
+             patch("ai_agent.local_agent.youtube_search",
+                   return_value=json.dumps({"results": [
+                       {"title": "Solar System 101 | National Geographic",
+                        "url": "https://youtube.test/v", "text": ""}]})), \
+             patch("ai_agent.local_agent.lookup",
+                   return_value="There are eight planets in our Solar "
+                                "System. It formed 4.6 billion years ago."):
+            out = agent.run("What is the Solar System?")
+        self.assertNotIn("video titled", out)
+        self.assertIn("Solar System", out)
+
 
 if __name__ == "__main__":
     unittest.main()
