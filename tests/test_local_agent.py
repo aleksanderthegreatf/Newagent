@@ -199,6 +199,22 @@ class LocalSearchAgentTest(unittest.TestCase):
             json.loads(weather_search("Who wrote Hamlet?"))["results"],
             [])
 
+    def test_failed_search_not_cached(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with ExitStack() as stack:
+            patch_web(results=[])
+            stack.enter_context(patch(
+                "ai_agent.local_agent.wiki_text_search",
+                return_value=json.dumps({"results": []})))
+            first = agent._search("obscure nonsense query xyzzy")
+            self.assertNotIn("obscure nonsense query xyzzy",
+                             agent._search_cache)
+
+    def test_greeting_variants(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        self.assertIn("Hi!", agent.run("hi how are you"))
+        self.assertIn("Hi!", agent.run("hey what's up"))
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -376,6 +392,22 @@ class ClaimAndCodeRequestTest(unittest.TestCase):
             out = agent.run("What is the Solar System?")
         self.assertNotIn("Latest on YouTube", out)
         self.assertIn("orbits", out)
+
+    def test_failed_search_not_cached(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        with ExitStack() as stack:
+            patch_web(results=[])
+            stack.enter_context(patch(
+                "ai_agent.local_agent.wiki_text_search",
+                return_value=json.dumps({"results": []})))
+            first = agent._search("obscure nonsense query xyzzy")
+            self.assertNotIn("obscure nonsense query xyzzy",
+                             agent._search_cache)
+
+    def test_greeting_variants(self):
+        agent = LocalSearchAgent(FakeModel(), FakeTokenizer())
+        self.assertIn("Hi!", agent.run("hi how are you"))
+        self.assertIn("Hi!", agent.run("hey what's up"))
 
 
 if __name__ == "__main__":

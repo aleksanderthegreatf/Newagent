@@ -88,13 +88,14 @@ def lookup(query, max_sentences=2, max_chars=420):
     wanted = keywords(query)
     if not wanted:
         return ""
+    pattern = re.compile(
+        r"\b(" + "|".join(sorted(map(re.escape, wanted))) + r")\b")
+    sentences = _sentences()
     scored = []
-    for sentence in _sentences():
-        low = sentence.lower()
-        score = sum(1 for w in wanted
-                    if re.search(r"\b" + re.escape(w) + r"\b", low))
-        if score:
-            scored.append((score, len(sentence), sentence))
+    for sentence in sentences:
+        hits = len(pattern.findall(sentence.lower()))
+        if hits:
+            scored.append((hits, len(sentence), sentence))
     if not scored:
         return ""
     scored.sort(key=lambda item: (-item[0], item[1]))

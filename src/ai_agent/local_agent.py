@@ -7,7 +7,8 @@ import numpy as np
 
 from .calculator import evaluate, normalize
 from .knowledge import STOPWORDS, coherent, keywords, lookup
-from .web import (SPORTS_RE, WEATHER_RE, fetch_url, sports_search,
+from .web import (LIST_JUNK_RE, SPORTS_RE, WEATHER_RE, fetch_url,
+                  sports_search,
                   split_sentences, web_search, weather_search, wiki_search,
                   wiki_text_search, wikidata_search, youtube_search)
 
@@ -29,8 +30,9 @@ ARITH_FILLER = frozenset(
     "what is are calculate compute how much equals equal please the of a an "
     "does do answer solve result".split())
 GREETING_RE = re.compile(
-    r"^(hi|hello|hey|yo|good (morning|afternoon|evening))( there)?[\s!,.?]*$",
-    re.IGNORECASE)
+    r"^(hi|hello|hey|yo|good (morning|afternoon|evening))( there)?"
+    r"(\s*(how are you|how r u|how's it going|whats up|what's up|wassup|sup))?"
+    r"[\s!,.?]*$", re.IGNORECASE)
 GREETING = ("Hi! I'm a small local AI. Ask me a question and I will answer "
             "from what I know or search the web.")
 FALLBACK = ("I don't have a reliable answer for that yet. Rephrase it as a "
@@ -56,7 +58,8 @@ MEASURE_RE = re.compile(
     r"fast|hot|cold)\b", re.IGNORECASE)
 WHO_RE = re.compile(r"\s*who\b", re.IGNORECASE)
 WRITE_BY_RE = re.compile(
-    r"\b(wrote|written|authored|created)\b[^.]{0,40}?\bby\b", re.IGNORECASE)
+    r"\b(wrote|written|authored|created|painted|invented|composed|directed|"
+    r"discovered)\b[^.]{0,40}?\bby\b", re.IGNORECASE)
 MEASURE_HINTS = {    "tall": ("height", "elevation", "tall", "high", "rises", "sea level",
              "metres", "meters", "feet"),
     "high": ("height", "elevation", "high", "rises", "sea level",
@@ -307,7 +310,8 @@ class LocalSearchAgent:
                      [_refine(f)
                       for part in facts.splitlines()
                       for f in split_sentences(part)]
-                     if not f.rstrip().endswith("?")])
+                     if not f.rstrip().endswith("?")
+                     and not LIST_JUNK_RE.search(f)])
         wanted = keywords(query) if query else set()
         hints = MEASURE_HINTS.get(measure_word or "", ())
         who_query = bool(WHO_RE.match(query or ""))
@@ -480,10 +484,10 @@ class LocalSearchAgent:
             if local and not self._is_echo(text, local):
                 parts.append(local)
         result = "\n".join(p for p in parts if p.strip())
-        if not result:
-            result = NO_RESULTS[0] + "."
-        self._search_cache[query] = result
-        return result
+        if result:
+            self._search_cache[query] = result
+            return result
+        return NO_RESULTS[0] + "."
 
     @staticmethod
     def _subject_entity(wiki_part):
