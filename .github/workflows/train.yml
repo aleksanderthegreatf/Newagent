@@ -1,9 +1,8 @@
 name: Nightly training
 
 on:
-  schedule:
-    # 09pm Sydney (AEDT, UTC+11) = 10:00 UTC. ~4-5 chunks per night.
-    - cron: "0 10 * * *"
+  # Schedule paused at 10,900 steps at the owner's request (one-off night run
+  # done). To resume, re-add:  schedule:  - cron: "0 10 * * *"  (9pm Sydney)
   workflow_dispatch:
     inputs:
       chunks:
