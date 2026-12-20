@@ -8,7 +8,7 @@ on:
     inputs:
       chunks:
         description: "Max 1000-step chunks for this run"
-        default: "20"
+        default: "1"
         type: string
 
 permissions:
@@ -39,7 +39,7 @@ jobs:
       - name: Train in 1000-step chunks, committing each
         env:
           TOTAL_TARGET: "25000"
-          MAX_CHUNKS: "${{ github.event.inputs.chunks || '20' }}"
+          MAX_CHUNKS: "${{ github.event.inputs.chunks || '1' }}"
           TIME_BUDGET: "19200"
         run: |
           set -e
