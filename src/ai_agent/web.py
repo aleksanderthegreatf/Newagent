@@ -290,6 +290,9 @@ BOILERPLATE_RE = re.compile(
     r"external links|further information|for other|archived from the "
     r"original|retrieved", re.IGNORECASE)
 SEE_ALSO_RE = re.compile(r"\bsee\b [A-Z][\w ]+\.\s*$")
+LIST_JUNK_RE = re.compile(
+    r"^\s*[*↑•]\s|^listed below|^the following|^\s*1 2 |^\s*abc\b|"
+    r"^notes?\b|^references?\b|^external links|^bibliography", re.IGNORECASE)
 
 
 def split_sentences(text):
@@ -331,7 +334,8 @@ def _clean_page_text(chunks):
         fragment = fragment.strip()
         if (len(fragment) < 25 or BOILERPLATE_RE.search(fragment)
                 or SEE_ALSO_RE.search(fragment) or _too_numeric(fragment)
-                or _too_foreign(fragment) or _is_infobox_noise(fragment)):
+                or _too_foreign(fragment) or _is_infobox_noise(fragment)
+                or LIST_JUNK_RE.search(fragment)):
             continue
         kept.append(fragment)
     return " ".join(kept) if kept else text
@@ -378,7 +382,7 @@ _WMO = {
 }
 
 
-def _get_json(url, timeout=8):
+def _get_json(url, timeout=12):
     request = urllib.request.Request(
         url, headers={"User-Agent": "Mozilla/5.0 (compatible; ai-agent/0.1)"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
