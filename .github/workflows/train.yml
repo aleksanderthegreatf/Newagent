@@ -1,9 +1,8 @@
 name: Nightly training
 
 on:
-  schedule:
-    # One-off: tonight 9pm Sydney (AEDT, UTC+11) = 10:00 UTC, 1 chunk of 1000.
-    - cron: "0 10 * * *"
+  # Schedule paused at 11,900 steps (one-off night run done). To resume:
+  # re-add  schedule:  - cron: "0 10 * * *"  (9pm Sydney), 1 chunk of 1000.
   workflow_dispatch:
     inputs:
       chunks:
