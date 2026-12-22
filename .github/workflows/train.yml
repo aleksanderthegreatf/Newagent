@@ -28,6 +28,7 @@ jobs:
           DONE=$(python3 -c "import json;print(json.load(open('checkpoints/training_state.json'))['steps_done'])" 2>/dev/null || echo 0)
           echo "Training progress at start: $DONE / 100000 steps"
           if [ "$DONE" -lt "100000" ]; then
+            if [ $((DONE + STEPS)) -gt 100000 ]; then STEPS=$((100000 - DONE)); echo "Clamping to $STEPS steps to finish at exactly 100000"; fi
             PYTHONPATH=src python3 -m ai_agent.local_model.train \
               --corpus corpus/stage4_corpus.txt corpus/stage5_corpus.txt corpus/stage6_corpus.txt \
               --out checkpoints/model_v2 \
