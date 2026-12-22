@@ -26,10 +26,10 @@ jobs:
           set -e
           STEPS="${{ github.event.inputs.steps || '3200' }}"
           DONE=$(python3 -c "import json;print(json.load(open('checkpoints/training_state.json'))['steps_done'])" 2>/dev/null || echo 0)
-          echo "Training progress at start: $DONE / 25000 steps"
+          echo "Training progress at start: $DONE / 100000 steps"
           if [ "$DONE" -lt "25000" ]; then
             PYTHONPATH=src python3 -m ai_agent.local_model.train \
-              --corpus corpus/stage4_corpus.txt corpus/stage5_corpus.txt \
+              --corpus corpus/stage4_corpus.txt corpus/stage5_corpus.txt corpus/stage6_corpus.txt \
               --out checkpoints/model_v2 \
               --steps "$STEPS" \
               --d-model 128 --layers 4 --heads 4 --context 512 \
@@ -45,10 +45,10 @@ jobs:
             git config user.name "training-bot"
             git config user.email "actions@users.noreply.github.com"
             git add checkpoints/
-            git commit -m "Nightly training: $DONE_END / 25000 steps"
+            git commit -m "Nightly training: $DONE_END / 100000 steps"
             git pull --rebase origin main || true
             git push origin main
             echo "committed and pushed at $DONE_END steps"
           else
-            echo "TRAINING COMPLETE at $DONE / 25000 steps"
+            echo "TRAINING COMPLETE at $DONE / 100000 steps"
           fi
