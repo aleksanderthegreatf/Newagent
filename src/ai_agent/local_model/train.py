@@ -13,7 +13,8 @@ def train(corpus_path, out_path, steps=2000, d_model=64, n_layers=2,
           log_every=100, init_from=None, vocab_from=None, use_pos=False):
     default_context = 512
     rng = np.random.default_rng(seed)
-    text = Path(corpus_path).read_text(encoding="utf-8")
+    paths = corpus_path if isinstance(corpus_path, (list, tuple)) else [corpus_path]
+    text = "\n".join(Path(p).read_text(encoding="utf-8") for p in paths)
     tokenizer = None
     model = None
     config = None
@@ -50,7 +51,7 @@ def train(corpus_path, out_path, steps=2000, d_model=64, n_layers=2,
 def main():
     parser = argparse.ArgumentParser(
         description="Train the from-scratch character model")
-    parser.add_argument("--corpus", default="corpus/corpus.txt")
+    parser.add_argument("--corpus", nargs="+", default=["corpus/corpus.txt"])
     parser.add_argument("--out", default="checkpoints/model_v2")
     parser.add_argument("--steps", type=int, default=2000)
     parser.add_argument("--d-model", type=int, default=64)

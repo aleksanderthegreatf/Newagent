@@ -58,7 +58,7 @@ jobs:
           while [ "$DONE" -lt "$TOTAL_TARGET" ] && [ "$CHUNK" -lt "$MAX_CHUNKS" ] && [ "$SECONDS" -lt "$TIME_BUDGET" ]; do
             echo "=== chunk $((CHUNK + 1)): steps $DONE -> $((DONE + 1000)) ==="
             PYTHONPATH=src python3 -m ai_agent.local_model.train \
-              --corpus corpus/stage4_corpus.txt \
+              --corpus corpus/stage4_corpus.txt corpus/stage5_corpus.txt \
               --out checkpoints/model_v2 \
               --steps 1000 \
               --d-model 128 --layers 4 --heads 4 --context 512 \
