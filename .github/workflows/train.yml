@@ -2,61 +2,32 @@ name: Nightly training
 
 on:
   schedule:
-    # Nightly: 10pm Sydney (AEDT, UTC+11) = 11:00 UTC, 4 chunks of 1000 (4000 steps).
+    # Nightly: 10pm Sydney (AEDT, UTC+11) = 11:00 UTC target (GitHub delays schedules by minutes-hours).
+    # Public repo = unlimited Actions minutes. 4 chained jobs of 1000 steps = 4000 steps/night.
     - cron: "0 11 * * *"
   workflow_dispatch:
     inputs:
       chunks:
-        description: "Max 1000-step chunks for this run"
-        default: "1"
+        description: "Chunks of 1000 steps (1-4)"
+        default: "4"
         type: string
 
-permissions:
-  contents: write
-
-concurrency:
-  group: nightly-training
-  cancel-in-progress: false
-
 jobs:
-  train:
+  chunk1:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 330
     steps:
-      - name: Check out repo
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Install dependencies
-        run: pip install numpy
-
-      - name: Train in 1000-step chunks, committing each
-        env:
-          TOTAL_TARGET: "25000"
-          MAX_CHUNKS: "${{ github.event.inputs.chunks || '4' }}"
-          TIME_BUDGET: "19200"
-        run: |
+      - run: pip install numpy
+      - run: |
           set -e
-          git config user.name "training-bot"
-          git config user.email "actions@users.noreply.github.com"
-
-          STATE=checkpoints/training_state.json
-          if [ -f "$STATE" ]; then
-            DONE=$(python3 -c "import json;print(json.load(open('$STATE'))['steps_done'])")
-          else
-            DONE=0
-          fi
-          echo "Training progress at start: $DONE / $TOTAL_TARGET steps"
-
-          CHUNK=0
-          while [ "$DONE" -lt "$TOTAL_TARGET" ] && [ "$CHUNK" -lt "$MAX_CHUNKS" ] && [ "$SECONDS" -lt "$TIME_BUDGET" ]; do
-            echo "=== chunk $((CHUNK + 1)): steps $DONE -> $((DONE + 1000)) ==="
+          DONE=$(python3 -c "import json;print(json.load(open('checkpoints/training_state.json'))['steps_done'])" 2>/dev/null || echo 0)
+          echo "DONE=$DONE" >> "$GITHUB_ENV"
+          echo "Training progress at start: $DONE / 25000 steps"
+          if [ "$DONE" -lt "25000" ]; then
             PYTHONPATH=src python3 -m ai_agent.local_model.train \
               --corpus corpus/stage4_corpus.txt corpus/stage5_corpus.txt \
               --out checkpoints/model_v2 \
@@ -65,19 +36,145 @@ jobs:
               --batch-size 16 --lr 3e-4 \
               --init-from checkpoints/model_v2 \
               --log-every 200
-
             DONE=$((DONE + 1000))
-            CHUNK=$((CHUNK + 1))
-            printf '{"steps_done": %d}\n' "$DONE" > "$STATE"
+            printf '{"steps_done": %d}\n' "$DONE" > checkpoints/training_state.json
+          fi
+          echo "DONE_END=$DONE" >> "$GITHUB_ENV"
+      - run: |
+          if [ "$DONE" -lt "$DONE_END" ]; then
+            git config user.name "training-bot"
+            git config user.email "actions@users.noreply.github.com"
             git add checkpoints/
-            git commit -m "Nightly training: $DONE / $TOTAL_TARGET steps"
+            git commit -m "Nightly training: $DONE_END / 25000 steps"
             git pull --rebase origin main || true
             git push origin main
-            echo "committed and pushed at $DONE steps"
-          done
-
-          if [ "$DONE" -ge "$TOTAL_TARGET" ]; then
-            echo "TRAINING COMPLETE: $DONE / $TOTAL_TARGET steps"
+            echo "committed and pushed at $DONE_END steps"
           else
-            echo "Run finished at $DONE / $TOTAL_TARGET steps (time or chunk budget reached); next scheduled run resumes."
+            echo "TRAINING COMPLETE at $DONE / 25000 steps"
+          fi
+
+  chunk2:
+    needs: chunk1
+    if: ${{ github.event_name == 'schedule' || fromJSON(github.event.inputs.chunks || '4') >= 2 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy
+      - run: |
+          set -e
+          DONE=$(python3 -c "import json;print(json.load(open('checkpoints/training_state.json'))['steps_done'])" 2>/dev/null || echo 0)
+          echo "DONE=$DONE" >> "$GITHUB_ENV"
+          echo "Training progress at start: $DONE / 25000 steps"
+          if [ "$DONE" -lt "25000" ]; then
+            PYTHONPATH=src python3 -m ai_agent.local_model.train \
+              --corpus corpus/stage4_corpus.txt corpus/stage5_corpus.txt \
+              --out checkpoints/model_v2 \
+              --steps 1000 \
+              --d-model 128 --layers 4 --heads 4 --context 512 \
+              --batch-size 16 --lr 3e-4 \
+              --init-from checkpoints/model_v2 \
+              --log-every 200
+            DONE=$((DONE + 1000))
+            printf '{"steps_done": %d}\n' "$DONE" > checkpoints/training_state.json
+          fi
+          echo "DONE_END=$DONE" >> "$GITHUB_ENV"
+      - run: |
+          if [ "$DONE" -lt "$DONE_END" ]; then
+            git config user.name "training-bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add checkpoints/
+            git commit -m "Nightly training: $DONE_END / 25000 steps"
+            git pull --rebase origin main || true
+            git push origin main
+            echo "committed and pushed at $DONE_END steps"
+          else
+            echo "TRAINING COMPLETE at $DONE / 25000 steps"
+          fi
+
+  chunk3:
+    needs: chunk2
+    if: ${{ github.event_name == 'schedule' || fromJSON(github.event.inputs.chunks || '4') >= 3 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy
+      - run: |
+          set -e
+          DONE=$(python3 -c "import json;print(json.load(open('checkpoints/training_state.json'))['steps_done'])" 2>/dev/null || echo 0)
+          echo "DONE=$DONE" >> "$GITHUB_ENV"
+          echo "Training progress at start: $DONE / 25000 steps"
+          if [ "$DONE" -lt "25000" ]; then
+            PYTHONPATH=src python3 -m ai_agent.local_model.train \
+              --corpus corpus/stage4_corpus.txt corpus/stage5_corpus.txt \
+              --out checkpoints/model_v2 \
+              --steps 1000 \
+              --d-model 128 --layers 4 --heads 4 --context 512 \
+              --batch-size 16 --lr 3e-4 \
+              --init-from checkpoints/model_v2 \
+              --log-every 200
+            DONE=$((DONE + 1000))
+            printf '{"steps_done": %d}\n' "$DONE" > checkpoints/training_state.json
+          fi
+          echo "DONE_END=$DONE" >> "$GITHUB_ENV"
+      - run: |
+          if [ "$DONE" -lt "$DONE_END" ]; then
+            git config user.name "training-bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add checkpoints/
+            git commit -m "Nightly training: $DONE_END / 25000 steps"
+            git pull --rebase origin main || true
+            git push origin main
+            echo "committed and pushed at $DONE_END steps"
+          else
+            echo "TRAINING COMPLETE at $DONE / 25000 steps"
+          fi
+
+  chunk4:
+    needs: chunk3
+    if: ${{ github.event_name == 'schedule' || fromJSON(github.event.inputs.chunks || '4') >= 4 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy
+      - run: |
+          set -e
+          DONE=$(python3 -c "import json;print(json.load(open('checkpoints/training_state.json'))['steps_done'])" 2>/dev/null || echo 0)
+          echo "DONE=$DONE" >> "$GITHUB_ENV"
+          echo "Training progress at start: $DONE / 25000 steps"
+          if [ "$DONE" -lt "25000" ]; then
+            PYTHONPATH=src python3 -m ai_agent.local_model.train \
+              --corpus corpus/stage4_corpus.txt corpus/stage5_corpus.txt \
+              --out checkpoints/model_v2 \
+              --steps 1000 \
+              --d-model 128 --layers 4 --heads 4 --context 512 \
+              --batch-size 16 --lr 3e-4 \
+              --init-from checkpoints/model_v2 \
+              --log-every 200
+            DONE=$((DONE + 1000))
+            printf '{"steps_done": %d}\n' "$DONE" > checkpoints/training_state.json
+          fi
+          echo "DONE_END=$DONE" >> "$GITHUB_ENV"
+      - run: |
+          if [ "$DONE" -lt "$DONE_END" ]; then
+            git config user.name "training-bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add checkpoints/
+            git commit -m "Nightly training: $DONE_END / 25000 steps"
+            git pull --rebase origin main || true
+            git push origin main
+            echo "committed and pushed at $DONE_END steps"
+          else
+            echo "TRAINING COMPLETE at $DONE / 25000 steps"
           fi
