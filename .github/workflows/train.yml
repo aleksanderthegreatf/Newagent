@@ -2,7 +2,7 @@ name: Nightly training
 
 on:
   schedule:
-    # One-off: tonight 11pm Sydney (AEDT, UTC+11) = 12:00 UTC, 1 chunk of 1000.
+    # Nightly: 10pm Sydney (AEDT, UTC+11) = 11:00 UTC, 4 chunks of 1000 (4000 steps).
     - cron: "0 11 * * *"
   workflow_dispatch:
     inputs:
