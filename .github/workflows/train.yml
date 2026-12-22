@@ -24,6 +24,11 @@ jobs:
       - run: pip install numpy
       - run: |
           set -e
+          CORPUS_MB=$(( ( $(stat -c%s corpus/stage4_corpus.txt) + $(stat -c%s corpus/stage5_corpus.txt) ) / 1048576 ))
+          STEPS=$(( 1000 * (CORPUS_MB / 25) ))
+          [ "$STEPS" -lt 1000 ] && STEPS=1000
+          [ "$STEPS" -gt 3200 ] && STEPS=3200
+          echo "Corpus ${CORPUS_MB}MB -> $STEPS steps this chunk"
           DONE=$(python3 -c "import json;print(json.load(open('checkpoints/training_state.json'))['steps_done'])" 2>/dev/null || echo 0)
           echo "DONE=$DONE" >> "$GITHUB_ENV"
           echo "Training progress at start: $DONE / 25000 steps"
@@ -31,7 +36,7 @@ jobs:
             PYTHONPATH=src python3 -m ai_agent.local_model.train \
               --corpus corpus/stage4_corpus.txt corpus/stage5_corpus.txt \
               --out checkpoints/model_v2 \
-              --steps 1000 \
+              --steps "$STEPS" \
               --d-model 128 --layers 4 --heads 4 --context 512 \
               --batch-size 16 --lr 3e-4 \
               --init-from checkpoints/model_v2 \
@@ -67,6 +72,11 @@ jobs:
       - run: pip install numpy
       - run: |
           set -e
+          CORPUS_MB=$(( ( $(stat -c%s corpus/stage4_corpus.txt) + $(stat -c%s corpus/stage5_corpus.txt) ) / 1048576 ))
+          STEPS=$(( 1000 * (CORPUS_MB / 25) ))
+          [ "$STEPS" -lt 1000 ] && STEPS=1000
+          [ "$STEPS" -gt 3200 ] && STEPS=3200
+          echo "Corpus ${CORPUS_MB}MB -> $STEPS steps this chunk"
           DONE=$(python3 -c "import json;print(json.load(open('checkpoints/training_state.json'))['steps_done'])" 2>/dev/null || echo 0)
           echo "DONE=$DONE" >> "$GITHUB_ENV"
           echo "Training progress at start: $DONE / 25000 steps"
@@ -74,7 +84,7 @@ jobs:
             PYTHONPATH=src python3 -m ai_agent.local_model.train \
               --corpus corpus/stage4_corpus.txt corpus/stage5_corpus.txt \
               --out checkpoints/model_v2 \
-              --steps 1000 \
+              --steps "$STEPS" \
               --d-model 128 --layers 4 --heads 4 --context 512 \
               --batch-size 16 --lr 3e-4 \
               --init-from checkpoints/model_v2 \
@@ -110,6 +120,11 @@ jobs:
       - run: pip install numpy
       - run: |
           set -e
+          CORPUS_MB=$(( ( $(stat -c%s corpus/stage4_corpus.txt) + $(stat -c%s corpus/stage5_corpus.txt) ) / 1048576 ))
+          STEPS=$(( 1000 * (CORPUS_MB / 25) ))
+          [ "$STEPS" -lt 1000 ] && STEPS=1000
+          [ "$STEPS" -gt 3200 ] && STEPS=3200
+          echo "Corpus ${CORPUS_MB}MB -> $STEPS steps this chunk"
           DONE=$(python3 -c "import json;print(json.load(open('checkpoints/training_state.json'))['steps_done'])" 2>/dev/null || echo 0)
           echo "DONE=$DONE" >> "$GITHUB_ENV"
           echo "Training progress at start: $DONE / 25000 steps"
@@ -117,7 +132,7 @@ jobs:
             PYTHONPATH=src python3 -m ai_agent.local_model.train \
               --corpus corpus/stage4_corpus.txt corpus/stage5_corpus.txt \
               --out checkpoints/model_v2 \
-              --steps 1000 \
+              --steps "$STEPS" \
               --d-model 128 --layers 4 --heads 4 --context 512 \
               --batch-size 16 --lr 3e-4 \
               --init-from checkpoints/model_v2 \
@@ -153,6 +168,11 @@ jobs:
       - run: pip install numpy
       - run: |
           set -e
+          CORPUS_MB=$(( ( $(stat -c%s corpus/stage4_corpus.txt) + $(stat -c%s corpus/stage5_corpus.txt) ) / 1048576 ))
+          STEPS=$(( 1000 * (CORPUS_MB / 25) ))
+          [ "$STEPS" -lt 1000 ] && STEPS=1000
+          [ "$STEPS" -gt 3200 ] && STEPS=3200
+          echo "Corpus ${CORPUS_MB}MB -> $STEPS steps this chunk"
           DONE=$(python3 -c "import json;print(json.load(open('checkpoints/training_state.json'))['steps_done'])" 2>/dev/null || echo 0)
           echo "DONE=$DONE" >> "$GITHUB_ENV"
           echo "Training progress at start: $DONE / 25000 steps"
@@ -160,7 +180,7 @@ jobs:
             PYTHONPATH=src python3 -m ai_agent.local_model.train \
               --corpus corpus/stage4_corpus.txt corpus/stage5_corpus.txt \
               --out checkpoints/model_v2 \
-              --steps 1000 \
+              --steps "$STEPS" \
               --d-model 128 --layers 4 --heads 4 --context 512 \
               --batch-size 16 --lr 3e-4 \
               --init-from checkpoints/model_v2 \
