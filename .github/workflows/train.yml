@@ -3,7 +3,7 @@ name: Nightly training
 on:
   schedule:
     # One-off: tonight 11pm Sydney (AEDT, UTC+11) = 12:00 UTC, 1 chunk of 1000.
-    - cron: "0 12 * * *"
+    - cron: "0 11 * * *"
   workflow_dispatch:
     inputs:
       chunks:
@@ -39,7 +39,7 @@ jobs:
       - name: Train in 1000-step chunks, committing each
         env:
           TOTAL_TARGET: "25000"
-          MAX_CHUNKS: "${{ github.event.inputs.chunks || '1' }}"
+          MAX_CHUNKS: "${{ github.event.inputs.chunks || '4' }}"
           TIME_BUDGET: "19200"
         run: |
           set -e
