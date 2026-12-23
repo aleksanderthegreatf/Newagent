@@ -40,6 +40,7 @@ jobs:
             DONE=$((DONE + STEPS))
             printf '{"steps_done": %d}\n' "$DONE" > checkpoints/training_state.json
           fi
+          echo "DONE=$DONE" >> "$GITHUB_ENV"
           echo "DONE_END=$DONE" >> "$GITHUB_ENV"
       - run: |
           if [ "$DONE" -lt "$DONE_END" ]; then
