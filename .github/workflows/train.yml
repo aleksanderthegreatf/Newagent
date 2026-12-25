@@ -12,6 +12,9 @@ on:
         default: "3200"
         type: string
 
+permissions:
+  contents: write
+
 jobs:
   train:
     runs-on: ubuntu-latest
