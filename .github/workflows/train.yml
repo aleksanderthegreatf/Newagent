@@ -39,18 +39,13 @@ jobs:
               --log-every 200
             DONE=$((DONE + STEPS))
             printf '{"steps_done": %d}\n' "$DONE" > checkpoints/training_state.json
-          fi
-          echo "DONE=$DONE" >> "$GITHUB_ENV"
-          echo "DONE_END=$DONE" >> "$GITHUB_ENV"
-      - run: |
-          if [ "$DONE" -lt "$DONE_END" ]; then
             git config user.name "training-bot"
             git config user.email "actions@users.noreply.github.com"
             git add checkpoints/
-            git commit -m "Nightly training: $DONE_END / 100000 steps"
+            git commit -m "Nightly training: $DONE / 100000 steps"
             git pull --rebase origin main || true
             git push origin main
-            echo "committed and pushed at $DONE_END steps"
+            echo "committed and pushed at $DONE steps"
           else
             echo "TRAINING COMPLETE at $DONE / 100000 steps"
           fi
