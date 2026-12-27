@@ -8,6 +8,25 @@ from .optim import Adam, sample_batch
 from .tokenizer import CharTokenizer
 
 
+def save_optimizer_state(path, optimizer):
+    arrays = {}
+    for k in optimizer.m:
+        arrays["m::" + k] = optimizer.m[k]
+        arrays["v::" + k] = optimizer.v[k]
+    np.savez_compressed(str(path) + ".adam.npz", **arrays)
+
+
+def load_optimizer_state(path, optimizer):
+    state_path = Path(str(path) + ".adam.npz")
+    if not state_path.exists():
+        return False
+    with np.load(state_path) as z:
+        for k in optimizer.m:
+            optimizer.m[k] = z["m::" + k].astype(optimizer.m[k].dtype)
+            optimizer.v[k] = z["v::" + k].astype(optimizer.v[k].dtype)
+    return True
+
+
 def train(corpus_path, out_path, steps=2000, d_model=64, n_layers=2,
           n_heads=2, context=None, batch_size=32, lr=3e-3, seed=0,
           log_every=100, init_from=None, vocab_from=None, use_pos=False):
@@ -36,6 +55,10 @@ def train(corpus_path, out_path, steps=2000, d_model=64, n_layers=2,
     ids = np.array(tokenizer.encode(text), dtype=np.int64)
     context = config.context
     optimizer = Adam(model.params, lr=lr)
+    if init_from and load_optimizer_state(init_from, optimizer):
+        print("loaded adam momentum state from previous run")
+    elif init_from:
+        print("no adam state found - starting moments fresh")
     for step in range(1, steps + 1):
         x, y = sample_batch(ids, context, batch_size, rng)
         loss, grads = model.loss_and_grads(x, y)
@@ -44,6 +67,7 @@ def train(corpus_path, out_path, steps=2000, d_model=64, n_layers=2,
             print(f"step {step:5d}  loss {loss:.4f}")
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     model.save(out_path, tokenizer)
+    save_optimizer_state(out_path, optimizer)
     print(f"saved checkpoint to {out_path}")
     return model, tokenizer
 
