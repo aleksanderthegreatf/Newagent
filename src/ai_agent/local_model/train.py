@@ -9,7 +9,7 @@ from .tokenizer import CharTokenizer
 
 
 def save_optimizer_state(path, optimizer):
-    arrays = {}
+    arrays = {"t": np.array(optimizer.t)}
     for k in optimizer.m:
         arrays["m::" + k] = optimizer.m[k]
         arrays["v::" + k] = optimizer.v[k]
@@ -21,6 +21,8 @@ def load_optimizer_state(path, optimizer):
     if not state_path.exists():
         return False
     with np.load(state_path) as z:
+        if "t" in z.files:
+            optimizer.t = int(z["t"])
         for k in optimizer.m:
             optimizer.m[k] = z["m::" + k].astype(optimizer.m[k].dtype)
             optimizer.v[k] = z["v::" + k].astype(optimizer.v[k].dtype)
